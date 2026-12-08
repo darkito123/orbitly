@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Orbitly</title>
+  <meta name="description" content="Know your next shift.">
+  <meta name="theme-color" content="#E8ECF4">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 class="wordmark" aria-label="Orbitly">
+      <svg class="wordmark__o" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="3.2"/>
+        <circle cx="16" cy="5" r="3.6" class="wordmark__dot"/>
+      </svg><span aria-hidden="true">rbitly</span>
+    </h1>
+    <button type="button" id="theme" class="ghost" aria-label="Theme: automatic">Auto</button>
+  </header>
+
+  <main class="layout">
+    <section class="hero" aria-labelledby="hero-title">
+      <h2 id="hero-title" class="visually-hidden">Your next shift</h2>
+      <div class="ring" id="ring">
+        <svg id="ring-svg" viewBox="0 0 320 320" aria-hidden="true"></svg>
+        <div class="ring__center" id="hero" aria-live="polite">
+          <p class="ring__label" id="hero-label">Loading</p>
+          <p class="ring__count" id="hero-count">&nbsp;</p>
+          <p class="ring__what" id="hero-what">&nbsp;</p>
+          <p class="ring__when" id="hero-when">&nbsp;</p>
+        </div>
+      </div>
+      <p class="cycle" id="cycle">&nbsp;</p>
+      <p class="problem" id="problem" role="alert" hidden></p>
+    </section>
+
+    <section class="week" aria-labelledby="week-title">
+      <div class="week__bar">
+        <h2 id="week-title" class="week__title">This week</h2>
+        <div class="week__nav">
+          <button type="button" class="ghost icon" id="prev" aria-label="Previous week">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="ghost" id="today">Today</button>
+          <button type="button" class="ghost icon" id="next" aria-label="Next week">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <ol class="days" id="days"></ol>
+      <p class="hint">Tap a day to add leave, an extra shift, a swap or a label.</p>
+    </section>
+  </main>
+
+  <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+    <div class="sheet__grip" aria-hidden="true"></div>
+    <div class="sheet__head">
+      <h2 id="sheet-title" class="sheet__title">Day</h2>
+      <button type="button" class="ghost icon" id="sheet-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div id="sheet-body"></div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

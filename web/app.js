@@ -15,8 +15,11 @@
     shifts: [],
     markers: [],
     exceptions: [],
+    events: [],
+    todayEvents: [],
     next: null,
     sheetDay: null,
+    sheetFrom: 'day',
     themePref: 'auto',
     ringBuilt: false,
     animated: false,
@@ -224,6 +227,43 @@
     renderHero();
   }
 
+  // ---------- today card ----------
+
+  function clashBadges(event) {
+    const seen = new Set();
+    const badges = [];
+    for (const clash of event.clashes || []) {
+      const text = clash.with === 'off-shift' ? 'Outside your shift' : `Clashes with ${clash.label}`;
+      if (!seen.has(text)) { seen.add(text); badges.push(el('span', { class: 'badge badge--clash', text })); }
+    }
+    return badges;
+  }
+
+  function renderToday() {
+    const list = $('today-list');
+    list.replaceChildren();
+    if (!state.todayEvents.length) {
+      list.append(el('li', { class: 'today__empty', text: 'No meetings or plans today.' }));
+      return;
+    }
+    state.todayEvents.forEach((event) => {
+      list.append(el('li', { class: 'today__item' },
+        el('div', { class: 'today__line' },
+          el('span', { class: 'day__time', text: `${fmtTime(event.start)}–${fmtTime(event.end)}` }),
+          el('span', { class: 'day__title', text: event.title }),
+          event.needs_office ? el('span', { class: 'badge badge--office', text: 'In the office' }) : null,
+        ),
+        clashBadges(event).length ? el('div', { class: 'today__line' }, clashBadges(event)) : null,
+      ));
+    });
+  }
+
+  async function loadToday() {
+    const today = todayYmd();
+    state.todayEvents = await api(`/events?start=${today}&end=${today}`);
+    renderToday();
+  }
+
   // ---------- the week ----------
 
   function describeMarker(marker) {
@@ -271,6 +311,7 @@
       const ymd = addDays(first, i);
       const shifts = state.shifts.filter((s) => s.day === ymd);
       const markers = state.markers.filter((m) => m.day === ymd);
+      const events = state.events.filter((e) => e.day === ymd);
       const body = el('div', { class: 'day__body' });
 
       shifts.forEach((shift) => {
@@ -283,12 +324,20 @@
         ));
         body.append(barFor(shift));
       });
+      events.forEach((event) => {
+        body.append(el('div', { class: 'day__line day__line--event' },
+          el('span', { class: 'day__time', text: `${fmtTime(event.start)}–${fmtTime(event.end)}` }),
+          el('span', { class: 'day__title', text: event.title }),
+          event.needs_office ? el('span', { class: 'badge badge--office', text: 'In the office' }) : null,
+          clashBadges(event),
+        ));
+      });
       markers.forEach((marker) => {
         body.append(el('div', { class: 'day__line' },
           el('span', { class: 'badge', text: describeMarker(marker) }),
         ));
       });
-      if (!shifts.length && !markers.length) {
+      if (!shifts.length && !markers.length && !events.length) {
         body.append(el('div', { class: 'day__line' }, el('span', { class: 'day__free', text: 'Free' })));
       }
 
@@ -313,13 +362,15 @@
   async function loadWeek() {
     const start = state.weekStart;
     const end = addDays(start, 6);
-    const [shifts, exceptions] = await Promise.all([
+    const [shifts, exceptions, events] = await Promise.all([
       api(`/shifts?start=${start}&end=${end}`),
       api(`/exceptions?start=${start}&end=${end}`),
+      api(`/events?start=${start}&end=${end}`),
     ]);
     state.shifts = shifts.shifts;
     state.markers = shifts.markers;
     state.exceptions = exceptions;
+    state.events = events;
     renderWeek();
   }
 
@@ -394,13 +445,25 @@
     body.append(el('p', { class: 'sheet__sub', text: summary }));
 
     const changes = state.exceptions.filter((e) => e.day === ymd);
-    if (changes.length) {
-      body.append(el('ul', { class: 'changes' }, changes.map((exc) => el('li', { class: 'change' },
+    const dayEvents = state.events.filter((e) => e.day === ymd);
+    if (changes.length || dayEvents.length) {
+      const items = [];
+      changes.forEach((exc) => items.push(el('li', { class: 'change' },
         el('span', { text: describeException(exc) }),
         el('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': `Remove: ${describeException(exc)}`, onclick: async () => {
           try { await removeChange(exc.id); } catch (error) { showProblem(error.message); }
         } }),
-      ))));
+      )));
+      dayEvents.forEach((event) => {
+        const text = `${event.kind === 'meeting' ? 'Meeting' : 'Item'} ${fmtTime(event.start)}–${fmtTime(event.end)}: ${event.title}`;
+        items.push(el('li', { class: 'change' },
+          el('span', { text }),
+          el('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': `Remove: ${text}`, onclick: async () => {
+            try { await removeEvent(event.id); } catch (error) { showProblem(error.message); }
+          } }),
+        ));
+      });
+      body.append(el('ul', { class: 'changes' }, items));
     }
 
     const hasRotation = Boolean(dayRotationShift(ymd));
@@ -411,11 +474,127 @@
     if (hasRotation) add('Swap shift', 'Change this shift', () => showShiftForm('swap'));
     if (hasRotation) add('Cancel shift', 'Remove this shift', () => saveChange({ day: ymd, kind: 'cancel' }, 'Shift cancelled'));
     add('Label', 'For example public holiday', () => showLabel());
+    add('Add meeting', 'Time and where', () => { state.sheetFrom = 'day'; showEventForm('meeting'); });
+    add('Add life item', 'Delivery, appointment', () => { state.sheetFrom = 'day'; showEventForm('life'); });
     body.append(actions);
   }
 
-  function backButton() {
-    return el('button', { type: 'button', class: 'secondary', text: 'Back', onclick: showActions });
+  function backButton(handler = showActions) {
+    return el('button', { type: 'button', class: 'secondary', text: 'Back', onclick: handler });
+  }
+
+  // ----- meetings and life items -----
+
+  async function removeEvent(id) {
+    await api(`/events/${id}`, { method: 'DELETE' });
+    await refreshAll();
+    if (sheet().open) showActions();
+    toast('Removed');
+  }
+
+  function openAdd() {
+    state.sheetDay = todayYmd();
+    state.sheetFrom = 'add';
+    showAddChoice();
+    if (!sheet().open) sheet().showModal();
+  }
+
+  function showAddChoice() {
+    setTitle('Add to your timeline');
+    const body = sheetBody();
+    body.replaceChildren();
+    body.append(el('p', { class: 'sheet__sub', text: 'Meetings and life items show up next to your shifts, and clashes are marked.' }));
+    body.append(el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'action', onclick: () => showEventForm('meeting') }, 'Meeting', el('small', { text: 'With an in-the-office mark' })),
+      el('button', { type: 'button', class: 'action', onclick: () => showEventForm('life') }, 'Life item', el('small', { text: 'Delivery, appointment' })),
+    ));
+  }
+
+  function showEventForm(kind) {
+    const meeting = kind === 'meeting';
+    const fallbackDay = state.sheetDay || todayYmd();
+    setTitle(meeting ? 'Add a meeting' : 'Add a life item');
+    const body = sheetBody();
+    body.replaceChildren();
+    const title = el('input', { type: 'text', id: 'ev-title', maxlength: '80', autocomplete: 'off',
+      placeholder: meeting ? 'Meeting (optional)' : 'For example Package delivery' });
+    const day = el('input', { type: 'date', id: 'ev-day', value: fallbackDay });
+    const start = el('input', { type: 'time', id: 'ev-start', value: meeting ? '14:00' : '13:00' });
+    const end = el('input', { type: 'time', id: 'ev-end', value: meeting ? '15:00' : '17:00' });
+    const office = el('input', { type: 'checkbox', id: 'ev-office' });
+    const error = el('p', { class: 'error', role: 'alert' });
+    const submit = el('button', { type: 'submit', class: 'primary', text: meeting ? 'Add meeting' : 'Add item' });
+    const form = el('form', { novalidate: true },
+      el('div', { class: 'field' }, el('label', { for: 'ev-title', text: meeting ? 'Title' : 'What is it' }), title),
+      el('div', { class: 'field' }, el('label', { for: 'ev-day', text: 'Day' }), day),
+      el('div', { class: 'times' },
+        el('div', { class: 'field' }, el('label', { for: 'ev-start', text: 'Starts' }), start),
+        el('div', { class: 'field' }, el('label', { for: 'ev-end', text: 'Ends' }), end)),
+      meeting ? el('label', { class: 'check', for: 'ev-office' }, office, 'In the office') : null,
+      error, submit,
+      backButton(state.sheetFrom === 'add' ? showAddChoice : showActions));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      const payload = { kind, day: day.value, title: title.value.trim(), start: start.value, end: end.value };
+      if (meeting) payload.needs_office = office.checked;
+      try {
+        const saved = await api('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        closeSheet();
+        await refreshAll();
+        toast(meeting ? 'Meeting added' : 'Item added', async () => {
+          await api(`/events/${saved.id}`, { method: 'DELETE' });
+          await refreshAll();
+          toast('Removed');
+        });
+      } catch (problem) {
+        error.textContent = problem.message;
+        submit.disabled = false;
+      }
+    });
+    body.append(form);
+  }
+
+  // ----- your data -----
+
+  function openData() {
+    showData();
+    if (!sheet().open) sheet().showModal();
+  }
+
+  function showData() {
+    setTitle('Your data');
+    const body = sheetBody();
+    body.replaceChildren();
+    body.append(el('p', { class: 'sheet__sub', text: 'Everything you entered is yours. Download it, or delete it.' }));
+    body.append(el('div', { class: 'actions' },
+      el('a', { class: 'action', href: '/export.json', download: 'orbitly-export.json' }, 'Download all', el('small', { text: 'JSON file' })),
+      el('a', { class: 'action', href: '/export.csv', download: 'orbitly-calendar.csv' }, 'Download calendar', el('small', { text: 'CSV, next 12 months' })),
+    ));
+    body.append(el('button', { type: 'button', class: 'action danger', style: 'width:100%;margin-top:14px', onclick: showDeleteConfirm }, 'Delete my changes and items', el('small', { text: 'Your rotation stays' })));
+  }
+
+  function showDeleteConfirm() {
+    setTitle('Delete your data?');
+    const body = sheetBody();
+    body.replaceChildren();
+    const error = el('p', { class: 'error', role: 'alert' });
+    const confirm = el('button', { type: 'button', class: 'primary', text: 'Delete everything', onclick: async () => {
+      confirm.disabled = true;
+      try {
+        const result = await api('/data', { method: 'DELETE' });
+        closeSheet();
+        await refreshAll();
+        toast(`Deleted ${result.day_changes} day changes and ${result.events} items`);
+      } catch (problem) {
+        error.textContent = problem.message;
+        confirm.disabled = false;
+      }
+    } });
+    body.append(
+      el('p', { class: 'note', text: 'This removes all your leave, swaps, extra shifts, labels, meetings and life items. Your rotation stays. It cannot be undone.' }),
+      error, confirm, backButton(showData),
+    );
   }
 
   async function saveChange(payload, doneMessage, errorBox, submit) {
@@ -529,7 +708,7 @@
   // ---------- starting up ----------
 
   async function refreshAll() {
-    await Promise.all([loadWeek(), loadNext()]);
+    await Promise.all([loadWeek(), loadNext(), loadToday()]);
     applyTheme();
     if (state.ringBuilt) buildRing();
     movePlanet();
@@ -539,6 +718,8 @@
     loadThemePref();
     applyTheme();
     $('theme').addEventListener('click', cycleTheme);
+    $('add').addEventListener('click', openAdd);
+    $('data-open').addEventListener('click', openData);
     $('sheet-close').addEventListener('click', closeSheet);
     sheet().addEventListener('click', (event) => { if (event.target === sheet()) closeSheet(); });
     try {

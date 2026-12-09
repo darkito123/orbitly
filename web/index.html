@@ -19,7 +19,10 @@
         <circle cx="16" cy="5" r="3.6" class="wordmark__dot"/>
       </svg><span aria-hidden="true">rbitly</span>
     </h1>
-    <button type="button" id="theme" class="ghost" aria-label="Theme: automatic">Auto</button>
+    <div class="top__actions">
+      <button type="button" id="add" class="filled">Add</button>
+      <button type="button" id="theme" class="ghost" aria-label="Theme: automatic">Auto</button>
+    </div>
   </header>
 
   <main class="layout">
@@ -35,6 +38,10 @@
         </div>
       </div>
       <p class="cycle" id="cycle">&nbsp;</p>
+      <section class="today" aria-labelledby="today-title">
+        <h3 id="today-title" class="today__title">Today</h3>
+        <ul class="today__list" id="today-list"></ul>
+      </section>
       <p class="problem" id="problem" role="alert" hidden></p>
     </section>
 
@@ -55,6 +62,10 @@
       <p class="hint">Tap a day to add leave, an extra shift, a swap or a label.</p>
     </section>
   </main>
+
+  <footer class="foot">
+    <button type="button" class="link" id="data-open">Your data: export or delete</button>
+  </footer>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
     <div class="sheet__grip" aria-hidden="true"></div>

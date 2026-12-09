@@ -2,6 +2,25 @@
    Normal week = "daybreak" (light). Night week = "ink" (dark).
    Sun amber marks day shifts, moon indigo marks night shifts. */
 
+/* Fonts are part of the app (nothing is loaded from other websites).
+   DM Sans for the text. Inter only for digits in times and countdowns, because
+   DM Sans digits have different widths and a live countdown would wobble.
+   Both fonts: SIL Open Font License, see fonts/OFL.txt and fonts/OFL-Inter.txt */
+@font-face {
+  font-family: "DM Sans"; font-style: normal; font-weight: 100 1000; font-display: swap;
+  src: url("fonts/DMSans-Variable.woff") format("woff");
+}
+@font-face {
+  font-family: "Orbitly Digits"; font-style: normal; font-weight: 300; font-display: swap;
+  src: url("fonts/Inter-Digits-Light.woff") format("woff");
+  unicode-range: U+0030-003A, U+2013;
+}
+@font-face {
+  font-family: "Orbitly Digits"; font-style: normal; font-weight: 400 600; font-display: swap;
+  src: url("fonts/Inter-Digits-Regular.woff") format("woff");
+  unicode-range: U+0030-003A, U+2013;
+}
+
 :root {
   --bg: #e8ecf4;
   --bg-2: #dce2ef;
@@ -44,7 +63,7 @@ body {
   min-height: 100vh;
   background: linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
   color: var(--ink);
-  font: 400 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 400 1rem/1.5 "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   transition: background-color 0.4s, color 0.4s;
 }
@@ -290,3 +309,154 @@ select { font: inherit; color: inherit; background: transparent; border: 1px sol
 .repeat .choice input[type="radio"] { position: static; opacity: 1; pointer-events: auto; width: 22px; height: 22px; accent-color: var(--ink); flex-shrink: 0; }
 .repeat .choice span, .repeat .choice input:checked + span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; min-height: 0; background: none; color: inherit; }
 .repeat .choice input[type="number"], .repeat .choice input[type="date"] { position: static; opacity: 1; pointer-events: auto; }
+
+/* ======================================================================
+   Liquid glass
+   Soft colour sits behind the page (amber sun, indigo moon, teal), and the
+   panels are translucent, blurred glass with a bright edge on top and a soft
+   shade below. Panels that sit inside a panel stay translucent without a
+   second blur, so scrolling stays smooth on a phone.
+   ====================================================================== */
+
+:root {
+  --glass-hi: rgba(255, 255, 255, 0.66);
+  --glass-lo: rgba(255, 255, 255, 0.30);
+  --glass-in: rgba(255, 255, 255, 0.42);
+  --glass-edge: rgba(255, 255, 255, 0.75);
+  --glass-rim: rgba(255, 255, 255, 0.35);
+  --glass-shade: rgba(28, 36, 90, 0.14);
+  --blur: blur(22px) saturate(180%);
+  --blob-a: rgba(227, 155, 45, 0.42);
+  --blob-b: rgba(90, 75, 209, 0.32);
+  --blob-c: rgba(58, 140, 160, 0.30);
+}
+
+[data-theme="night"] {
+  --glass-hi: rgba(255, 255, 255, 0.15);
+  --glass-lo: rgba(255, 255, 255, 0.05);
+  --glass-in: rgba(255, 255, 255, 0.08);
+  --glass-edge: rgba(255, 255, 255, 0.30);
+  --glass-rim: rgba(255, 255, 255, 0.10);
+  --glass-shade: rgba(0, 0, 0, 0.45);
+  --blob-a: rgba(240, 176, 78, 0.20);
+  --blob-b: rgba(120, 100, 255, 0.40);
+  --blob-c: rgba(60, 150, 190, 0.22);
+}
+
+html {
+  background:
+    radial-gradient(60vmax 60vmax at 8% 6%, var(--blob-a), transparent 62%),
+    radial-gradient(58vmax 58vmax at 96% 34%, var(--blob-b), transparent 62%),
+    radial-gradient(52vmax 52vmax at 28% 104%, var(--blob-c), transparent 62%),
+    linear-gradient(180deg, var(--bg), var(--bg-2));
+  background-attachment: fixed;
+  transition: background-color 0.4s;
+}
+body { background: transparent; }
+
+/* the glass panels */
+.day, .today, .sheet, .ghost, .toast {
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+}
+
+.day, .today, .ghost {
+  background: linear-gradient(145deg, var(--glass-hi), var(--glass-lo));
+  border: 1px solid var(--glass-rim);
+  box-shadow:
+    inset 0 1.5px 0 var(--glass-edge),
+    inset 0 -1px 0 var(--glass-rim),
+    0 10px 28px -10px var(--glass-shade);
+}
+.day { transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s; }
+.day:hover { border-color: var(--glass-edge); transform: translateY(-1px); }
+.day:active { transform: scale(0.99); }
+.day--today {
+  border-color: color-mix(in srgb, var(--ink) 70%, transparent);
+  box-shadow:
+    inset 0 1.5px 0 var(--glass-edge),
+    0 0 0 1px color-mix(in srgb, var(--ink) 40%, transparent),
+    0 12px 30px -10px var(--glass-shade);
+}
+.ghost:hover { border-color: var(--glass-edge); }
+
+/* the ring sits on a glass disc */
+.ring { isolation: isolate; }
+.ring::before {
+  content: ""; position: absolute; inset: 8%; border-radius: 50%; z-index: -1;
+  background: radial-gradient(circle at 30% 24%, var(--glass-hi), var(--glass-lo) 70%);
+  border: 1px solid var(--glass-rim);
+  box-shadow:
+    inset 0 2px 0 var(--glass-edge),
+    inset 0 -18px 40px -24px var(--glass-shade),
+    0 22px 50px -22px var(--glass-shade);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+}
+.track { stroke: var(--glass-rim); }
+.planet { filter: drop-shadow(0 2px 4px var(--glass-shade)); }
+
+/* the bottom sheet: a thick pane of glass */
+.sheet {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--surface) 72%, transparent), color-mix(in srgb, var(--surface) 52%, transparent));
+  border: 1px solid var(--glass-rim); border-bottom: 0;
+  box-shadow: inset 0 1.5px 0 var(--glass-edge), 0 -18px 50px -20px var(--glass-shade);
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  backdrop-filter: blur(34px) saturate(190%);
+}
+.sheet::backdrop { background: rgba(10, 14, 40, 0.28); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.sheet__grip { background: var(--glass-edge); }
+
+/* things inside the sheet: lighter glass, no extra blur */
+.action, .change, .choice span, .badge {
+  background: linear-gradient(145deg, var(--glass-in), transparent), var(--glass-lo);
+  border-color: var(--glass-rim);
+  box-shadow: inset 0 1px 0 var(--glass-edge);
+}
+.action { transition: transform 0.15s ease, border-color 0.15s; }
+.action:hover { border-color: var(--glass-edge); transform: translateY(-1px); }
+.action:active { transform: scale(0.985); }
+.change { border-style: solid; }
+.badge { border-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.badge--office { background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 78%, white), var(--ink)); }
+.badge--clash { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.danger { border-color: color-mix(in srgb, var(--danger) 70%, transparent); }
+
+input[type="text"], input[type="time"], input[type="date"], input[type="number"], select, .field input[type="date"] {
+  background: var(--glass-in);
+  border: 1px solid var(--glass-rim);
+  box-shadow: inset 0 2px 4px -2px var(--glass-shade), 0 1px 0 var(--glass-edge);
+}
+input:focus, select:focus { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+/* the buttons that do things: tinted glass with a gloss */
+.primary, .filled, .choice input:checked + span {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 80%, white), var(--ink));
+  color: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--ink) 60%, white);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.35), 0 8px 20px -8px var(--glass-shade);
+}
+.primary:active, .filled:active { transform: scale(0.985); }
+.repeat .choice input:checked + span { background: none; border: 0; box-shadow: none; color: inherit; }
+.repeat .choice span { background: none; box-shadow: none; }
+
+/* the undo toast floats as dark glass */
+.toast {
+  background: color-mix(in srgb, var(--ink) 80%, transparent);
+  border: 1px solid var(--glass-rim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 14px 34px -10px var(--glass-shade);
+}
+
+/* browsers without blur get solid panels; so do people who ask for less transparency */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .day, .today, .ghost, .sheet { background: var(--surface); }
+  .toast { background: var(--ink); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .day, .today, .ghost, .sheet, .ring::before { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .toast { background: var(--ink); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* digits that must line up use the digit font */
+.ring__count, .ring__when, .day__time { font-family: "Orbitly Digits", "DM Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.ring__count { letter-spacing: -0.02em; }

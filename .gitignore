@@ -6,3 +6,8 @@ venv/
 *.db
 .env
 .vscode/
+
+# font downloads: only the .woff files in web/fonts are used
+web/fonts/*.ttf
+web/fonts/static/
+web/fonts/README.txt

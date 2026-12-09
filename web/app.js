@@ -17,6 +17,7 @@
     exceptions: [],
     events: [],
     todayEvents: [],
+    todayMarkers: [],
     next: null,
     sheetDay: null,
     sheetFrom: 'day',
@@ -239,11 +240,24 @@
     return badges;
   }
 
+  function eventBadges(event) {
+    return [
+      event.needs_office ? el('span', { class: 'badge badge--office', text: 'In the office' }) : null,
+      event.optional ? el('span', { class: 'badge', text: 'Optional' }) : null,
+      event.repeat ? el('span', { class: 'badge', text: 'Repeats' }) : null,
+      ...clashBadges(event),
+    ];
+  }
+
   function renderToday() {
     const list = $('today-list');
     list.replaceChildren();
+    if (state.todayMarkers.length) {
+      list.append(el('li', { class: 'today__item' },
+        el('div', { class: 'today__line' }, state.todayMarkers.map((m) => el('span', { class: 'badge badge--office', text: describeMarker(m) })))));
+    }
     if (!state.todayEvents.length) {
-      list.append(el('li', { class: 'today__empty', text: 'No meetings or plans today.' }));
+      if (!state.todayMarkers.length) list.append(el('li', { class: 'today__empty', text: 'No meetings or plans today.' }));
       return;
     }
     state.todayEvents.forEach((event) => {
@@ -251,16 +265,20 @@
         el('div', { class: 'today__line' },
           el('span', { class: 'day__time', text: `${fmtTime(event.start)}–${fmtTime(event.end)}` }),
           el('span', { class: 'day__title', text: event.title }),
-          event.needs_office ? el('span', { class: 'badge badge--office', text: 'In the office' }) : null,
         ),
-        clashBadges(event).length ? el('div', { class: 'today__line' }, clashBadges(event)) : null,
+        el('div', { class: 'today__line' }, eventBadges(event)),
       ));
     });
   }
 
   async function loadToday() {
     const today = todayYmd();
-    state.todayEvents = await api(`/events?start=${today}&end=${today}`);
+    const [events, shifts] = await Promise.all([
+      api(`/events?start=${today}&end=${today}`),
+      api(`/shifts?start=${today}&end=${today}`),
+    ]);
+    state.todayEvents = events;
+    state.todayMarkers = shifts.markers;
     renderToday();
   }
 
@@ -328,8 +346,7 @@
         body.append(el('div', { class: 'day__line day__line--event' },
           el('span', { class: 'day__time', text: `${fmtTime(event.start)}–${fmtTime(event.end)}` }),
           el('span', { class: 'day__title', text: event.title }),
-          event.needs_office ? el('span', { class: 'badge badge--office', text: 'In the office' }) : null,
-          clashBadges(event),
+          eventBadges(event),
         ));
       });
       markers.forEach((marker) => {
@@ -424,6 +441,13 @@
     toast('Change removed');
   }
 
+  function editException(exc) {
+    state.sheetDay = exc.day;
+    if (exc.kind === 'leave') showLeave(exc);
+    else if (exc.kind === 'label') showLabel(exc);
+    else showShiftForm(exc.kind, exc);
+  }
+
   function describeException(exc) {
     if (exc.kind === 'leave') return exc.reason === 'other' ? (exc.label || 'Leave') : (LEAVE_LABELS[exc.reason] || 'Leave');
     if (exc.kind === 'label') return `Label: ${exc.label}`;
@@ -448,20 +472,24 @@
     const dayEvents = state.events.filter((e) => e.day === ymd);
     if (changes.length || dayEvents.length) {
       const items = [];
-      changes.forEach((exc) => items.push(el('li', { class: 'change' },
-        el('span', { text: describeException(exc) }),
-        el('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': `Remove: ${describeException(exc)}`, onclick: async () => {
-          try { await removeChange(exc.id); } catch (error) { showProblem(error.message); }
-        } }),
-      )));
-      dayEvents.forEach((event) => {
-        const text = `${event.kind === 'meeting' ? 'Meeting' : 'Item'} ${fmtTime(event.start)}–${fmtTime(event.end)}: ${event.title}`;
+      const buttons = (label, edit, remove) => el('div', { class: 'change__btns' },
+        edit ? el('button', { type: 'button', class: 'link', text: 'Edit', 'aria-label': `Edit: ${label}`, onclick: edit }) : null,
+        el('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': `Remove: ${label}`, onclick: async () => {
+          try { await remove(); } catch (error) { showProblem(error.message); }
+        } }));
+      changes.forEach((exc) => {
+        const label = describeException(exc);
         items.push(el('li', { class: 'change' },
-          el('span', { text }),
-          el('button', { type: 'button', class: 'link', text: 'Remove', 'aria-label': `Remove: ${text}`, onclick: async () => {
-            try { await removeEvent(event.id); } catch (error) { showProblem(error.message); }
-          } }),
-        ));
+          el('span', { class: 'change__text', text: label }),
+          buttons(label, exc.kind === 'cancel' ? null : () => editException(exc), () => removeChange(exc.id))));
+      });
+      dayEvents.forEach((event) => {
+        const label = `${event.kind === 'meeting' ? 'Meeting' : 'Item'} ${fmtTime(event.start)}–${fmtTime(event.end)}: ${event.title}`;
+        const extras = [event.needs_office ? 'In the office' : null, event.optional ? 'Optional' : null, event.repeat ? event.repeat.text : null].filter(Boolean).join(' · ');
+        items.push(el('li', { class: 'change' },
+          el('span', { class: 'change__text' }, label, extras ? el('small', { text: extras }) : null),
+          buttons(label, () => { state.sheetFrom = 'day'; showEventForm(event.kind, event); },
+            () => (event.series_id ? showRemoveChoice(event) : removeEvent(event)))));
       });
       body.append(el('ul', { class: 'changes' }, items));
     }
@@ -473,7 +501,7 @@
     add('Extra shift', 'Add a shift', () => showShiftForm('extra'));
     if (hasRotation) add('Swap shift', 'Change this shift', () => showShiftForm('swap'));
     if (hasRotation) add('Cancel shift', 'Remove this shift', () => saveChange({ day: ymd, kind: 'cancel' }, 'Shift cancelled'));
-    add('Label', 'For example public holiday', () => showLabel());
+    add('Label', 'Office day, public holiday', () => showLabel());
     add('Add meeting', 'Time and where', () => { state.sheetFrom = 'day'; showEventForm('meeting'); });
     add('Add life item', 'Delivery, appointment', () => { state.sheetFrom = 'day'; showEventForm('life'); });
     body.append(actions);
@@ -485,11 +513,53 @@
 
   // ----- meetings and life items -----
 
-  async function removeEvent(id) {
-    await api(`/events/${id}`, { method: 'DELETE' });
+  function eventPayload(event) {
+    const payload = { kind: event.kind, day: event.day, title: event.title, start: fmtTime(event.start), end: fmtTime(event.end) };
+    if (event.kind === 'meeting') { payload.needs_office = event.needs_office; payload.optional = event.optional; }
+    return payload;
+  }
+
+  async function removeEvent(event) {
+    await api(`/events/${event.id}`, { method: 'DELETE' });
+    closeSheet();
     await refreshAll();
-    if (sheet().open) showActions();
-    toast('Removed');
+    toast('Removed', async () => {
+      await api('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(eventPayload(event)) });
+      await refreshAll();
+      toast('Brought back');
+    });
+  }
+
+  function showRemoveChoice(event) {
+    setTitle('Remove repeating meeting');
+    const body = sheetBody();
+    body.replaceChildren();
+    const error = el('p', { class: 'error', role: 'alert' });
+    body.append(
+      el('p', { class: 'sheet__sub', text: `${event.title} repeats. ${event.repeat ? event.repeat.text + '.' : ''}` }),
+      el('div', { class: 'actions' },
+        el('button', { type: 'button', class: 'action', onclick: async () => {
+          try {
+            await api(`/series/${event.series_id}/skips`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ day: event.day }) });
+            closeSheet();
+            await refreshAll();
+            toast('Removed this one', async () => {
+              await api(`/series/${event.series_id}/skips/${event.day}`, { method: 'DELETE' });
+              await refreshAll();
+              toast('Brought back');
+            });
+          } catch (problem) { error.textContent = problem.message; }
+        } }, 'Only this one', el('small', { text: fmtDay(event.day) })),
+        el('button', { type: 'button', class: 'action danger', onclick: async () => {
+          try {
+            await api(`/series/${event.series_id}`, { method: 'DELETE' });
+            closeSheet();
+            await refreshAll();
+            toast('Removed every meeting in the series');
+          } catch (problem) { error.textContent = problem.message; }
+        } }, 'The whole series', el('small', { text: 'Cannot be undone' })),
+      ),
+      error, backButton());
   }
 
   function openAdd() {
@@ -510,43 +580,98 @@
     ));
   }
 
-  function showEventForm(kind) {
+  function showEventForm(kind, existing) {
     const meeting = kind === 'meeting';
+    const editing = Boolean(existing);
+    const isSeries = editing && Boolean(existing.series_id);
     const fallbackDay = state.sheetDay || todayYmd();
-    setTitle(meeting ? 'Add a meeting' : 'Add a life item');
+    setTitle(`${editing ? 'Edit' : 'Add'} ${meeting ? 'a meeting' : 'a life item'}`);
     const body = sheetBody();
     body.replaceChildren();
     const title = el('input', { type: 'text', id: 'ev-title', maxlength: '80', autocomplete: 'off',
-      placeholder: meeting ? 'Meeting (optional)' : 'For example Package delivery' });
-    const day = el('input', { type: 'date', id: 'ev-day', value: fallbackDay });
-    const start = el('input', { type: 'time', id: 'ev-start', value: meeting ? '14:00' : '13:00' });
-    const end = el('input', { type: 'time', id: 'ev-end', value: meeting ? '15:00' : '17:00' });
-    const office = el('input', { type: 'checkbox', id: 'ev-office' });
+      placeholder: meeting ? 'Meeting (optional)' : 'For example Package delivery',
+      value: editing && !(meeting && existing.title === 'Meeting') ? existing.title : '' });
+    const day = el('input', { type: 'date', id: 'ev-day', value: editing ? existing.day : fallbackDay });
+    const start = el('input', { type: 'time', id: 'ev-start', value: editing ? fmtTime(existing.start) : (meeting ? '14:00' : '13:00') });
+    const end = el('input', { type: 'time', id: 'ev-end', value: editing ? fmtTime(existing.end) : (meeting ? '15:00' : '17:00') });
+    const office = el('input', { type: 'checkbox', id: 'ev-office', checked: editing && existing.needs_office });
+    const optional = el('input', { type: 'checkbox', id: 'ev-optional', checked: editing && existing.optional });
     const error = el('p', { class: 'error', role: 'alert' });
-    const submit = el('button', { type: 'submit', class: 'primary', text: meeting ? 'Add meeting' : 'Add item' });
+    const submit = el('button', { type: 'submit', class: 'primary', text: editing ? 'Save changes' : (meeting ? 'Add meeting' : 'Add item') });
+
+    // repeat controls: when adding, or when changing a whole series
+    const canRepeat = !editing || isSeries;
+    const every = el('select', { id: 'rp-every' },
+      !isSeries ? el('option', { value: '0', text: 'Does not repeat' }) : null,
+      el('option', { value: '1', text: 'Every week' }),
+      el('option', { value: '2', text: 'Every 2 weeks' }),
+      el('option', { value: '3', text: 'Every 3 weeks' }),
+      el('option', { value: '4', text: 'Every 4 weeks' }));
+    const stopsAfter = !editing || !existing.repeat || existing.repeat.until == null;
+    const countInput = el('input', { type: 'number', id: 'rp-count', min: '2', max: '200', inputmode: 'numeric',
+      value: String(editing && existing.repeat && existing.repeat.count ? existing.repeat.count : 10) });
+    const untilInput = el('input', { type: 'date', id: 'rp-until',
+      value: editing && existing.repeat && existing.repeat.until ? existing.repeat.until : addDays(day.value || fallbackDay, 70) });
+    const chips = [2, 5, 10].map((n) => el('button', { type: 'button', class: 'ghost', text: `${n} times`, onclick: () => { countInput.value = String(n); stopMode('count'); } }));
+    const modeCount = el('input', { type: 'radio', name: 'rp-mode', value: 'count', checked: stopsAfter });
+    const modeUntil = el('input', { type: 'radio', name: 'rp-mode', value: 'until', checked: !stopsAfter });
+    const stopMode = (mode) => { (mode === 'count' ? modeCount : modeUntil).checked = true; };
+    countInput.addEventListener('focus', () => stopMode('count'));
+    untilInput.addEventListener('focus', () => stopMode('until'));
+    const repeatBox = el('fieldset', { class: 'field repeat', hidden: true },
+      el('legend', { text: 'Stops' }),
+      el('label', { class: 'choice' }, modeCount, el('span', {}, 'After ', countInput, ' meetings in total')),
+      el('div', { class: 'chips' }, chips),
+      el('label', { class: 'choice' }, modeUntil, el('span', {}, 'On this date ', untilInput)));
+    const showRepeat = () => { repeatBox.hidden = every.value === '0'; };
+    if (editing && existing.repeat) every.value = String(existing.repeat.every_weeks);
+    showRepeat();
+    every.addEventListener('change', showRepeat);
+
     const form = el('form', { novalidate: true },
       el('div', { class: 'field' }, el('label', { for: 'ev-title', text: meeting ? 'Title' : 'What is it' }), title),
-      el('div', { class: 'field' }, el('label', { for: 'ev-day', text: 'Day' }), day),
+      isSeries ? el('p', { class: 'note', text: `This changes every meeting in the series, starting from the first one. ${existing.repeat ? existing.repeat.text + '.' : ''}` })
+        : el('div', { class: 'field' }, el('label', { for: 'ev-day', text: 'Day' }), day),
       el('div', { class: 'times' },
         el('div', { class: 'field' }, el('label', { for: 'ev-start', text: 'Starts' }), start),
         el('div', { class: 'field' }, el('label', { for: 'ev-end', text: 'Ends' }), end)),
       meeting ? el('label', { class: 'check', for: 'ev-office' }, office, 'In the office') : null,
+      meeting ? el('label', { class: 'check', for: 'ev-optional' }, optional, 'Optional (I can skip it)') : null,
+      canRepeat ? el('div', { class: 'field' }, el('label', { for: 'rp-every', text: 'Repeats' }), every) : null,
+      canRepeat ? repeatBox : null,
       error, submit,
-      backButton(state.sheetFrom === 'add' ? showAddChoice : showActions));
+      backButton(editing || state.sheetFrom === 'day' ? showActions : showAddChoice));
+    if (editing && state.sheetFrom === 'add') form.lastChild.onclick = showAddChoice;
+
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       submit.disabled = true;
       const payload = { kind, day: day.value, title: title.value.trim(), start: start.value, end: end.value };
-      if (meeting) payload.needs_office = office.checked;
+      if (meeting) { payload.needs_office = office.checked; payload.optional = optional.checked; }
+      if (canRepeat && every.value !== '0') {
+        payload.repeat = { every_weeks: Number(every.value) };
+        if (form.querySelector('input[name="rp-mode"]:checked').value === 'count') payload.repeat.count = Number(countInput.value);
+        else payload.repeat.until = untilInput.value;
+      }
+      const json = { 'Content-Type': 'application/json' };
       try {
-        const saved = await api('/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        closeSheet();
-        await refreshAll();
-        toast(meeting ? 'Meeting added' : 'Item added', async () => {
-          await api(`/events/${saved.id}`, { method: 'DELETE' });
+        if (editing) {
+          const url = isSeries ? `/series/${existing.series_id}` : `/events/${existing.id}`;
+          await api(url, { method: 'PUT', headers: json, body: JSON.stringify(payload) });
+          closeSheet();
           await refreshAll();
-          toast('Removed');
-        });
+          toast(isSeries ? 'Series updated' : 'Saved');
+        } else {
+          const saved = await api('/events', { method: 'POST', headers: json, body: JSON.stringify(payload) });
+          closeSheet();
+          await refreshAll();
+          const undoUrl = saved.series_id ? `/series/${saved.series_id}` : `/events/${saved.id}`;
+          toast(saved.series_id ? 'Repeating meeting added' : (meeting ? 'Meeting added' : 'Item added'), async () => {
+            await api(undoUrl, { method: 'DELETE' });
+            await refreshAll();
+            toast('Removed');
+          });
+        }
       } catch (problem) {
         error.textContent = problem.message;
         submit.disabled = false;
@@ -597,10 +722,18 @@
     );
   }
 
-  async function saveChange(payload, doneMessage, errorBox, submit) {
+  async function saveChange(payload, doneMessage, errorBox, submit, editingId) {
     if (submit) submit.disabled = true;
     try {
-      const saved = await api('/exceptions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const json = { 'Content-Type': 'application/json' };
+      if (editingId) {
+        await api(`/exceptions/${editingId}`, { method: 'PUT', headers: json, body: JSON.stringify(payload) });
+        closeSheet();
+        await refreshAll();
+        toast('Saved');
+        return;
+      }
+      const saved = await api('/exceptions', { method: 'POST', headers: json, body: JSON.stringify(payload) });
       closeSheet();
       await refreshAll();
       toast(doneMessage, async () => {
@@ -621,22 +754,22 @@
     );
   }
 
-  function showLeave() {
+  function showLeave(existing) {
     const ymd = state.sheetDay;
-    setTitle(`Leave on ${fmtDay(ymd)}`);
+    setTitle(`${existing ? 'Edit leave' : 'Leave'} on ${fmtDay(ymd)}`);
     const body = sheetBody();
     body.replaceChildren();
-    const nameInput = el('input', { type: 'text', id: 'leave-name', maxlength: '60', placeholder: 'For example Moving day', autocomplete: 'off' });
-    const nameField = el('div', { class: 'field', hidden: true }, el('label', { for: 'leave-name', text: 'Name it' }), nameInput);
+    const nameInput = el('input', { type: 'text', id: 'leave-name', maxlength: '60', placeholder: 'For example Moving day', autocomplete: 'off', value: existing && existing.label ? existing.label : '' });
+    const nameField = el('div', { class: 'field', hidden: !(existing && existing.reason === 'other') }, el('label', { for: 'leave-name', text: 'Name it' }), nameInput);
     const reasons = el('fieldset', { class: 'field' }, el('legend', { text: 'Reason' }),
       el('div', { class: 'choices' },
-        choice('reason', 'vacation', 'Vacation', true),
-        choice('reason', 'sick', 'Sick'),
-        choice('reason', 'public_holiday', 'Public holiday (off)'),
-        choice('reason', 'other', 'Other'),
+        choice('reason', 'vacation', 'Vacation', !existing || existing.reason === 'vacation'),
+        choice('reason', 'sick', 'Sick', existing && existing.reason === 'sick'),
+        choice('reason', 'public_holiday', 'Public holiday (off)', existing && existing.reason === 'public_holiday'),
+        choice('reason', 'other', 'Other', existing && existing.reason === 'other'),
       ));
     const error = el('p', { class: 'error', role: 'alert' });
-    const submit = el('button', { type: 'submit', class: 'primary', text: 'Add leave' });
+    const submit = el('button', { type: 'submit', class: 'primary', text: existing ? 'Save changes' : 'Add leave' });
     const form = el('form', { novalidate: true }, reasons, nameField, error, submit, backButton());
     form.addEventListener('change', () => {
       const reason = form.querySelector('input[name="reason"]:checked').value;
@@ -648,28 +781,29 @@
       const reason = form.querySelector('input[name="reason"]:checked').value;
       const payload = { day: ymd, kind: 'leave', reason };
       if (reason === 'other') payload.label = nameInput.value.trim();
-      saveChange(payload, 'Leave added', error, submit);
+      saveChange(payload, 'Leave added', error, submit, existing && existing.id);
     });
     body.append(form);
   }
 
-  function showShiftForm(kind) {
+  function showShiftForm(kind, existing) {
     const ymd = state.sheetDay;
     const templates = state.rotation.templates;
     const swap = kind === 'swap';
-    setTitle(`${swap ? 'Swap shift' : 'Extra shift'} on ${fmtDay(ymd)}`);
+    setTitle(`${existing ? 'Edit' : ''} ${swap ? 'swap' : 'extra shift'} on ${fmtDay(ymd)}`.trim().replace(/^./, (c) => c.toUpperCase()));
     const body = sheetBody();
     body.replaceChildren();
     const presets = Object.entries(templates).map(([name, t], index) =>
-      choice('preset', name, `${KIND_NAMES[name] || name} ${t.start}–${t.end}`, index === 0));
-    presets.push(choice('preset', 'custom', 'Custom times'));
-    const start = el('input', { type: 'time', id: 'shift-start', value: '09:00' });
-    const end = el('input', { type: 'time', id: 'shift-end', value: '17:00' });
-    const times = el('div', { class: 'times', hidden: true },
+      choice('preset', name, `${KIND_NAMES[name] || name} ${t.start}–${t.end}`, existing ? existing.preset === name : index === 0));
+    const isCustom = Boolean(existing && !existing.preset);
+    presets.push(choice('preset', 'custom', 'Custom times', isCustom));
+    const start = el('input', { type: 'time', id: 'shift-start', value: existing && existing.start ? existing.start : '09:00' });
+    const end = el('input', { type: 'time', id: 'shift-end', value: existing && existing.end ? existing.end : '17:00' });
+    const times = el('div', { class: 'times', hidden: !isCustom },
       el('div', { class: 'field' }, el('label', { for: 'shift-start', text: 'Starts' }), start),
       el('div', { class: 'field' }, el('label', { for: 'shift-end', text: 'Ends' }), end));
     const error = el('p', { class: 'error', role: 'alert' });
-    const submit = el('button', { type: 'submit', class: 'primary', text: swap ? 'Swap shift' : 'Add extra shift' });
+    const submit = el('button', { type: 'submit', class: 'primary', text: existing ? 'Save changes' : (swap ? 'Swap shift' : 'Add extra shift') });
     const form = el('form', { novalidate: true },
       el('fieldset', { class: 'field' }, el('legend', { text: 'Which shift' }), el('div', { class: 'choices' }, presets)),
       times, error, submit, backButton());
@@ -681,26 +815,27 @@
       const picked = form.querySelector('input[name="preset"]:checked').value;
       const payload = { day: ymd, kind };
       if (picked === 'custom') { payload.start = start.value; payload.end = end.value; } else { payload.preset = picked; }
-      saveChange(payload, swap ? 'Shift swapped' : 'Extra shift added', error, submit);
+      saveChange(payload, swap ? 'Shift swapped' : 'Extra shift added', error, submit, existing && existing.id);
     });
     body.append(form);
   }
 
-  function showLabel() {
+  function showLabel(existing) {
     const ymd = state.sheetDay;
-    setTitle(`Label on ${fmtDay(ymd)}`);
+    setTitle(`${existing ? 'Edit label' : 'Label'} on ${fmtDay(ymd)}`);
     const body = sheetBody();
     body.replaceChildren();
-    const input = el('input', { type: 'text', id: 'label-text', maxlength: '60', placeholder: 'For example Public holiday', autocomplete: 'off' });
-    const quick = el('button', { type: 'button', class: 'ghost', text: 'Public holiday', onclick: () => { input.value = 'Public holiday'; input.focus(); } });
+    const input = el('input', { type: 'text', id: 'label-text', maxlength: '60', placeholder: 'For example Public holiday', autocomplete: 'off', value: existing && existing.label ? existing.label : '' });
+    const quick = el('div', { class: 'chips' }, ['Office day', 'Public holiday'].map((text) =>
+      el('button', { type: 'button', class: 'ghost', text, onclick: () => { input.value = text; input.focus(); } })));
     const error = el('p', { class: 'error', role: 'alert' });
-    const submit = el('button', { type: 'submit', class: 'primary', text: 'Add label' });
+    const submit = el('button', { type: 'submit', class: 'primary', text: existing ? 'Save changes' : 'Add label' });
     const form = el('form', { novalidate: true },
       el('div', { class: 'field' }, el('label', { for: 'label-text', text: 'Label (your shift stays)' }), input, quick),
       error, submit, backButton());
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      saveChange({ day: ymd, kind: 'label', label: input.value.trim() }, 'Label added', error, submit);
+      saveChange({ day: ymd, kind: 'label', label: input.value.trim() }, 'Label added', error, submit, existing && existing.id);
     });
     body.append(form);
   }

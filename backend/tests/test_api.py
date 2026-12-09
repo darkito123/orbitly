@@ -60,3 +60,41 @@ def test_bad_exception_gets_a_plain_message(client):
     reply = client.post("/exceptions", json={"day": "2026-12-14", "kind": "leave"})
     assert reply.status_code == 422
     assert "reason" in reply.json()["detail"]
+
+
+def test_repeating_meeting_through_the_api(client):
+    body = {"kind": "meeting", "day": "2026-12-15", "title": "Shop floor", "start": "15:00", "end": "15:15",
+            "needs_office": True, "repeat": {"every_weeks": 1, "until": "2027-03-31"}}
+    created = client.post("/events", json=body)
+    assert created.status_code == 201 and created.json()["series_id"] is not None
+    series_id = created.json()["series_id"]
+
+    found = client.get("/events", params={"start": "2026-12-14", "end": "2027-04-05"}).json()
+    assert len(found) == 16 and all(e["needs_office"] for e in found)
+
+    assert client.post(f"/series/{series_id}/skips", json={"day": "2026-12-22"}).status_code == 201
+    assert len(client.get("/events", params={"start": "2026-12-14", "end": "2027-04-05"}).json()) == 15
+    assert client.delete(f"/series/{series_id}/skips/2026-12-22").status_code == 204
+
+    changed = dict(body, title="Shop floor daily", start="15:30", end="15:45")
+    assert client.put(f"/series/{series_id}", json=changed).status_code == 200
+    first = client.get("/events", params={"start": "2026-12-15"}).json()[0]
+    assert first["title"] == "Shop floor daily" and first["start"].startswith("2026-12-15T15:30")
+
+    assert client.delete(f"/series/{series_id}").status_code == 204
+    assert client.get("/events", params={"start": "2026-12-14", "end": "2027-04-05"}).json() == []
+
+
+def test_bad_repeat_and_editing_one_off_items(client):
+    bad = {"kind": "meeting", "day": "2026-12-15", "start": "15:00", "end": "15:15", "repeat": {"every_weeks": 1}}
+    assert client.post("/events", json=bad).status_code == 422
+
+    one = {"kind": "life", "day": "2026-12-16", "title": "Delivery", "start": "13:00", "end": "17:00"}
+    saved = client.post("/events", json=one).json()
+    moved = client.put(f"/events/{saved['id']}", json=dict(one, day="2026-12-17", title="Delivery moved"))
+    assert moved.status_code == 200 and moved.json()["day"] == "2026-12-17"
+    assert client.put("/events/999", json=one).status_code == 404
+
+    change = client.post("/exceptions", json={"day": "2026-12-16", "kind": "leave", "reason": "vacation"}).json()
+    edited = client.put(f"/exceptions/{change['id']}", json={"day": "2026-12-16", "kind": "leave", "reason": "sick"})
+    assert edited.status_code == 200 and edited.json()["reason"] == "sick"

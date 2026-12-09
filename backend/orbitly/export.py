@@ -35,9 +35,15 @@ def to_csv(shifts: list, markers: list, events: list) -> str:
         when = datetime.combine(marker.day, time.min, tzinfo=timezone.utc)
         rows.append((when, ["day change", _marker_text(marker), marker.day.isoformat(), "", marker.marker]))
     for event in events:
+        details = []
+        if event.needs_office:
+            details.append("in the office")
+        if event.optional:
+            details.append("optional")
+        if event.series_id is not None:
+            details.append("repeating")
         rows.append((event.start.astimezone(UTC), [
-            event.kind, event.title, event.start.isoformat(), event.end.isoformat(),
-            "in the office" if event.needs_office else "",
+            event.kind, event.title, event.start.isoformat(), event.end.isoformat(), ", ".join(details),
         ]))
     rows.sort(key=lambda item: item[0])
 

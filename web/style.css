@@ -275,3 +275,18 @@ input[type="text"], input[type="time"] {
 a.action { display: block; text-decoration: none; color: inherit; }
 .danger { border-color: var(--danger); color: var(--danger); }
 .note { color: var(--muted); margin: 6px 0 12px; }
+
+/* repeat, edit, optional */
+.change { align-items: flex-start; }
+.change__text { display: grid; gap: 2px; padding-top: 6px; min-width: 0; overflow-wrap: anywhere; }
+.change__text small { color: var(--muted); }
+.change__btns { display: flex; gap: 2px; flex-shrink: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.repeat .choice { align-items: center; flex-wrap: wrap; }
+.repeat input[type="number"] { width: 5.5em; }
+.repeat input[type="date"] { max-width: 100%; }
+select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--muted); border-radius: var(--radius); padding: 10px 12px; min-height: 44px; width: 100%; }
+.repeat .choice { display: flex; gap: 12px; margin: 4px 0; min-height: 44px; }
+.repeat .choice input[type="radio"] { position: static; opacity: 1; pointer-events: auto; width: 22px; height: 22px; accent-color: var(--ink); flex-shrink: 0; }
+.repeat .choice span, .repeat .choice input:checked + span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; min-height: 0; background: none; color: inherit; }
+.repeat .choice input[type="number"], .repeat .choice input[type="date"] { position: static; opacity: 1; pointer-events: auto; }

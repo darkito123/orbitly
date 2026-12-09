@@ -16,9 +16,17 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db
 from .config import DEFAULT_ROTATION
-from .events import event_from_payload, event_to_dict, find_clashes
+from .events import (
+    event_from_payload,
+    event_to_dict,
+    expand_series,
+    find_clashes,
+    parse_day,
+    series_from_event,
+    series_from_payload,
+)
 from .export import to_csv
-from .rotation import build_timeline, next_shift
+from .rotation import UTC, build_timeline, next_shift
 from .service import (
     describe_next,
     exception_from_payload,
@@ -143,6 +151,22 @@ def create_exception(
     return exception_to_dict(saved)
 
 
+@app.put("/exceptions/{exception_id}")
+def edit_exception(exception_id: int, payload: dict = Body(...)) -> dict:
+    """Change a day change you made earlier."""
+    try:
+        exc = exception_from_payload(payload, ROTATION)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    conn = db.connect()
+    try:
+        if not db.update_exception(conn, exception_id, exc):
+            raise HTTPException(404, "no such change")
+    finally:
+        conn.close()
+    return exception_to_dict(exc)
+
+
 @app.delete("/exceptions/{exception_id}", status_code=204)
 def undo_exception(exception_id: int) -> Response:
     """Undo a day change."""
@@ -166,12 +190,30 @@ def _timeline_with_neighbours(conn, first: date, last: date):
     return build_timeline(ROTATION, exceptions, before, last)
 
 
+def _load_events(conn, first: date, last: date) -> list:
+    """One-off items plus the occurrences of repeating series, in time order."""
+    events = db.list_events(conn, start=first, end=last)
+    series_list = db.list_series(conn, until=last)
+    skips = db.list_skips(conn, [s.id for s in series_list])
+    for series in series_list:
+        events.extend(expand_series(series, skips[series.id], first, last, ROTATION.tz))
+    events.sort(key=lambda e: (e.start.astimezone(UTC), e.key))
+    return events
+
+
+def _events_with_clashes(conn, first: date, last: date) -> list:
+    events = _load_events(conn, first, last)
+    shifts = _timeline_with_neighbours(conn, first, last).shifts
+    clashes = find_clashes(events, shifts)
+    return [event_to_dict(e, clashes[e.key]) for e in events]
+
+
 @app.get("/events")
 def get_events(
     start: Optional[date] = Query(None, description="First day, default today"),
     end: Optional[date] = Query(None, description="Last day, default same as start"),
 ) -> list:
-    """Meetings and life items for a range of days, each with what it clashes with."""
+    """Meetings and life items for a range of days (repeats included), each with what it clashes with."""
     first = start or _now().date()
     last = end or first
     if last < first:
@@ -180,12 +222,9 @@ def get_events(
         raise HTTPException(422, f"ask for at most {MAX_RANGE_DAYS} days at a time")
     conn = db.connect()
     try:
-        events = db.list_events(conn, start=first, end=last)
-        shifts = _timeline_with_neighbours(conn, first, last).shifts
+        return _events_with_clashes(conn, first, last)
     finally:
         conn.close()
-    clashes = find_clashes(events, shifts)
-    return [event_to_dict(e, clashes[e.id]) for e in events]
 
 
 @app.post("/events", status_code=201)
@@ -193,30 +232,53 @@ def create_event(
     payload: dict = Body(
         ...,
         examples=[
-            {"kind": "meeting", "day": "2026-12-14", "title": "Team meeting", "start": "14:00", "end": "15:00", "needs_office": True},
+            {"kind": "meeting", "day": "2026-12-15", "title": "Shop floor", "start": "15:00", "end": "15:15",
+             "needs_office": True, "repeat": {"every_weeks": 1, "until": "2027-03-31"}},
+            {"kind": "meeting", "day": "2026-12-17", "start": "15:00", "end": "15:15", "optional": True,
+             "repeat": {"every_weeks": 1, "count": 10}},
             {"kind": "life", "day": "2026-12-14", "title": "Package delivery", "start": "13:00", "end": "17:00"},
         ],
     ),
 ) -> dict:
-    """Add a meeting or a life item (delivery, appointment). Times are in your rotation's time zone."""
+    """Add a meeting or a life item. Add "repeat" (every_weeks plus either until or count) for a repeating one."""
     try:
         event = event_from_payload(payload, ROTATION)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     conn = db.connect()
     try:
-        saved = db.add_event(conn, event)
-        events = db.list_events(conn, start=saved.day, end=saved.day)
-        shifts = _timeline_with_neighbours(conn, saved.day, saved.day).shifts
+        if event.repeat is not None:
+            series = db.add_series(conn, series_from_event(event))
+            key = f"s{series.id}:{event.day.isoformat()}"
+        else:
+            saved = db.add_event(conn, event)
+            key = saved.key
+        day_items = _events_with_clashes(conn, event.day, event.day)
     finally:
         conn.close()
-    clashes = find_clashes(events, shifts)
-    return event_to_dict(saved, clashes.get(saved.id, []))
+    return next(item for item in day_items if item["key"] == key)
+
+
+@app.put("/events/{event_id}")
+def edit_event(event_id: int, payload: dict = Body(...)) -> dict:
+    """Change a one-off meeting or life item."""
+    try:
+        event = event_from_payload({**payload, "repeat": None}, ROTATION)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    conn = db.connect()
+    try:
+        if not db.update_event(conn, event_id, event):
+            raise HTTPException(404, "no such item")
+        day_items = _events_with_clashes(conn, event.day, event.day)
+    finally:
+        conn.close()
+    return next(item for item in day_items if item["key"] == f"e{event_id}")
 
 
 @app.delete("/events/{event_id}", status_code=204)
 def delete_event(event_id: int) -> Response:
-    """Remove a meeting or life item."""
+    """Remove a one-off meeting or life item."""
     conn = db.connect()
     try:
         removed = db.delete_event(conn, event_id)
@@ -224,6 +286,70 @@ def delete_event(event_id: int) -> Response:
         conn.close()
     if not removed:
         raise HTTPException(404, "no such item")
+    return Response(status_code=204)
+
+
+# --- repeating series ----------------------------------------------------------
+
+
+@app.put("/series/{series_id}")
+def edit_series(series_id: int, payload: dict = Body(...)) -> dict:
+    """Change every occurrence of a repeating meeting (title, times, office, optional, how long it repeats)."""
+    conn = db.connect()
+    try:
+        current = db.get_series(conn, series_id)
+        if current is None:
+            raise HTTPException(404, "no such repeating meeting")
+        try:
+            series = series_from_payload(payload, current.start_day)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        db.update_series(conn, series_id, series)
+    finally:
+        conn.close()
+    return {"series_id": series_id, "updated": True}
+
+
+@app.delete("/series/{series_id}", status_code=204)
+def delete_series(series_id: int) -> Response:
+    """Remove a repeating meeting, every occurrence."""
+    conn = db.connect()
+    try:
+        removed = db.delete_series(conn, series_id)
+    finally:
+        conn.close()
+    if not removed:
+        raise HTTPException(404, "no such repeating meeting")
+    return Response(status_code=204)
+
+
+@app.post("/series/{series_id}/skips", status_code=201)
+def skip_occurrence(series_id: int, payload: dict = Body(..., examples=[{"day": "2026-12-22"}])) -> dict:
+    """Remove just one occurrence of a repeating meeting."""
+    try:
+        day = parse_day(payload.get("day"))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    conn = db.connect()
+    try:
+        if db.get_series(conn, series_id) is None:
+            raise HTTPException(404, "no such repeating meeting")
+        db.add_skip(conn, series_id, day)
+    finally:
+        conn.close()
+    return {"series_id": series_id, "day": day.isoformat()}
+
+
+@app.delete("/series/{series_id}/skips/{day}", status_code=204)
+def restore_occurrence(series_id: int, day: date) -> Response:
+    """Bring back one occurrence that was removed (this is the Undo of a single removal)."""
+    conn = db.connect()
+    try:
+        removed = db.remove_skip(conn, series_id, day)
+    finally:
+        conn.close()
+    if not removed:
+        raise HTTPException(404, "that occurrence was not removed")
     return Response(status_code=204)
 
 
@@ -237,6 +363,8 @@ def export_json() -> Response:
     try:
         exceptions = db.list_exceptions(conn)
         events = db.list_events(conn)
+        series_list = db.list_series(conn)
+        skips = db.list_skips(conn, [s.id for s in series_list])
     finally:
         conn.close()
     body = {
@@ -244,6 +372,23 @@ def export_json() -> Response:
         "rotation": get_rotation(),
         "day_changes": [exception_to_dict(e) for e in exceptions],
         "events": [event_to_dict(e) for e in events],
+        "repeating": [
+            {
+                "series_id": s.id,
+                "kind": s.kind,
+                "title": s.title,
+                "first_day": s.start_day.isoformat(),
+                "start": s.start.strftime("%H:%M"),
+                "end": s.end.strftime("%H:%M"),
+                "every_weeks": s.every_weeks,
+                "until": s.until.isoformat() if s.until else None,
+                "count": s.count,
+                "needs_office": s.needs_office,
+                "optional": s.optional,
+                "removed_days": sorted(d.isoformat() for d in skips[s.id]),
+            }
+            for s in series_list
+        ],
     }
     return Response(
         json.dumps(body, indent=2),
@@ -257,7 +402,7 @@ def export_csv(
     start: Optional[date] = Query(None, description="First day, default today"),
     end: Optional[date] = Query(None, description="Last day, default one year after start"),
 ) -> Response:
-    """Shifts, day changes, meetings and life items for a range, as a CSV file."""
+    """Shifts, day changes, meetings (repeats included) and life items for a range, as a CSV file."""
     first = start or _now().date()
     last = end or first + timedelta(days=364)
     if last < first or (last - first).days > MAX_RANGE_DAYS:
@@ -265,7 +410,7 @@ def export_csv(
     conn = db.connect()
     try:
         exceptions = db.list_exceptions(conn, start=first, end=last)
-        events = db.list_events(conn, start=first, end=last)
+        events = _load_events(conn, first, last)
     finally:
         conn.close()
     timeline = build_timeline(ROTATION, exceptions, first, last)
@@ -278,7 +423,7 @@ def export_csv(
 
 @app.delete("/data")
 def delete_my_data() -> dict:
-    """Delete everything you entered (day changes, meetings, life items). Your rotation stays."""
+    """Delete everything you entered (day changes, meetings, repeats, life items). Your rotation stays."""
     conn = db.connect()
     try:
         return db.delete_all_user_data(conn)

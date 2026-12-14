@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from orbitly import db
+from helpers import db
 from orbitly.config import DEFAULT_ROTATION as ROT
 from orbitly.events import Event, event_from_payload, find_clashes, overlaps
 from orbitly.export import to_csv

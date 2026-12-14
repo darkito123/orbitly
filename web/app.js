@@ -54,6 +54,10 @@
     } catch {
       throw new Error("Can't reach the Orbitly server. Start it and reload the page.");
     }
+    if (response.status === 401 && !path.startsWith('/auth/')) {
+      showSignIn();
+      throw new Error('Sign in to continue.');
+    }
     if (response.status === 204) return null;
     let data = null;
     try { data = await response.json(); } catch { /* no body */ }
@@ -245,6 +249,7 @@
       event.needs_office ? el('span', { class: 'badge badge--office', text: 'In the office' }) : null,
       event.optional ? el('span', { class: 'badge', text: 'Optional' }) : null,
       event.repeat ? el('span', { class: 'badge', text: 'Repeats' }) : null,
+      event.source === 'outlook' ? el('span', { class: 'badge', text: 'Outlook' }) : null,
       ...clashBadges(event),
     ];
   }
@@ -486,6 +491,11 @@
       dayEvents.forEach((event) => {
         const label = `${event.kind === 'meeting' ? 'Meeting' : 'Item'} ${fmtTime(event.start)}–${fmtTime(event.end)}: ${event.title}`;
         const extras = [event.needs_office ? 'In the office' : null, event.optional ? 'Optional' : null, event.repeat ? event.repeat.text : null].filter(Boolean).join(' · ');
+        if (event.source === 'outlook') {
+          items.push(el('li', { class: 'change' },
+            el('span', { class: 'change__text' }, label, el('small', { text: 'From Outlook. Change it there.' }))));
+          return;
+        }
         items.push(el('li', { class: 'change' },
           el('span', { class: 'change__text' }, label, extras ? el('small', { text: extras }) : null),
           buttons(label, () => { state.sheetFrom = 'day'; showEventForm(event.kind, event); },
@@ -697,6 +707,11 @@
       el('a', { class: 'action', href: '/export.csv', download: 'orbitly-calendar.csv' }, 'Download calendar', el('small', { text: 'CSV, next 12 months' })),
     ));
     body.append(el('button', { type: 'button', class: 'action danger', style: 'width:100%;margin-top:14px', onclick: showDeleteConfirm }, 'Delete my changes and items', el('small', { text: 'Your rotation stays' })));
+    body.append(el('button', { type: 'button', class: 'action danger', style: 'width:100%;margin-top:10px', onclick: showAccountDelete }, 'Delete my account', el('small', { text: 'Everything, including the sign-in' })));
+    const outlookBox = el('div', { class: 'outlook-box' });
+    body.append(outlookBox);
+    renderOutlook(outlookBox);
+    body.append(el('button', { type: 'button', class: 'secondary', text: 'Sign out', onclick: () => { signOut().catch((problem) => showProblem(problem.message)); } }));
   }
 
   function showDeleteConfirm() {
@@ -840,6 +855,177 @@
     body.append(form);
   }
 
+  // ---------- sign-in ----------
+
+  const PROVIDERS = ['google', 'microsoft'];
+  const LAST_KEY = 'orbitly_last_login';
+  const SIGNIN_MESSAGES = {
+    cancelled: 'Sign-in was cancelled.',
+    expired: 'The sign-in took too long. Try again.',
+    bad_state: 'The sign-in could not be verified. Try again.',
+    bad_token: 'The sign-in could not be verified. Try again.',
+    closed: 'This Orbitly is private for now, so new accounts are closed.',
+    provider_unreachable: 'Could not reach the sign-in service. Try again.',
+    provider_refused: 'The sign-in service refused the request. Try again.',
+    no_calendar: 'Microsoft did not allow calendar access, so Outlook was not connected.',
+  };
+
+  // The browser remembers one word (google or microsoft) so the button you used last comes first.
+  // It never goes to the server.
+  function lastUsed() {
+    try { const value = localStorage.getItem(LAST_KEY); return PROVIDERS.includes(value) ? value : null; } catch { return null; }
+  }
+  function rememberLastUsed(provider) {
+    try { if (PROVIDERS.includes(provider)) localStorage.setItem(LAST_KEY, provider); } catch { /* storage blocked: no hint, nothing breaks */ }
+  }
+
+  function readSignInResult() {
+    const params = new URLSearchParams(location.search);
+    const signedIn = params.get('signed_in');
+    const failed = params.get('signin_error');
+    if (signedIn) rememberLastUsed(signedIn);
+    if (signedIn || failed) history.replaceState(null, '', location.pathname);
+    return failed ? (SIGNIN_MESSAGES[failed] || 'The sign-in did not work. Try again.') : '';
+  }
+
+  // After "Connect Outlook" the address carries ?outlook=connected or ?outlook_error=code.
+  function readOutlookResult() {
+    const params = new URLSearchParams(location.search);
+    const done = params.get('outlook');
+    const failed = params.get('outlook_error');
+    if (done || failed) history.replaceState(null, '', location.pathname);
+    if (done) return 'Outlook connected';
+    if (failed) return SIGNIN_MESSAGES[failed] || 'Outlook could not be connected. Try again.';
+    return '';
+  }
+
+  // Outlook meetings: times only. Runs quietly when the app opens; the server skips it if it ran in the last 5 minutes.
+  async function syncOutlook(force) {
+    try {
+      const result = await api(`/outlook/sync${force ? '?force=true' : ''}`, { method: 'POST' });
+      if (result.ok && !result.skipped) await refreshAll();
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  function renderOutlook(box) {
+    api('/outlook/status').then((status) => {
+      if (!status.available) return;
+      box.replaceChildren();
+      box.append(el('h3', { class: 'sheet__sub', text: 'Outlook calendar' }));
+      if (!status.connected) {
+        box.append(
+          el('p', { class: 'note', text: 'Shows your Outlook meetings next to your shifts, with clash warnings. Orbitly asks Microsoft for read-only access and only keeps the start and end time of each meeting. It never asks for titles, people, places or notes. You can disconnect at any time, which deletes the connection and every Outlook item.' }),
+          el('a', { class: 'action', href: '/outlook/connect' }, 'Connect Outlook', el('small', { text: 'You sign in at Microsoft, not here' })));
+        return;
+      }
+      const when = status.last_sync ? `Last updated ${new Date(status.last_sync).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Not updated yet.';
+      box.append(el('p', { class: 'note', text: status.needs_reconnect ? 'The connection needs to be renewed. Connect again to keep your meetings updated.' : `Connected. ${when} Meetings in Outlook are read-only here.` }));
+      if (status.needs_reconnect) {
+        box.append(el('a', { class: 'action', href: '/outlook/connect' }, 'Connect again', el('small', { text: 'You sign in at Microsoft' })));
+      } else {
+        box.append(el('button', { type: 'button', class: 'action', onclick: async () => {
+          const result = await syncOutlook(true);
+          closeSheet();
+          toast(result && result.ok ? 'Outlook updated' : 'Could not update Outlook. Try again later.');
+        } }, 'Update now', el('small', { text: 'Fetch your meetings again' })));
+      }
+      box.append(el('button', { type: 'button', class: 'action danger', style: 'width:100%;margin-top:10px', onclick: async () => {
+        try {
+          await api('/outlook', { method: 'DELETE' });
+          closeSheet();
+          await refreshAll();
+          toast('Outlook disconnected and its meetings removed');
+        } catch (problem) { showProblem(problem.message); }
+      } }, 'Disconnect Outlook', el('small', { text: 'Removes the connection and all Outlook items' })));
+    }).catch(() => {});
+  }
+
+  function showSignIn(me, message) {
+    document.body.classList.add('signed-out');
+    $('signin').hidden = false;
+    const error = $('signin-error');
+    error.textContent = message || '';
+    error.hidden = !message;
+    const box = $('signin-buttons');
+    box.replaceChildren();
+    const providers = ((me && me.providers) || []).slice();
+    const last = lastUsed();
+    providers.sort((a, b) => (b.id === last) - (a.id === last));
+    providers.forEach((provider) => box.append(el('a', { class: 'signin__button', href: `/auth/${provider.id}/login` },
+      `Continue with ${provider.name}`,
+      provider.id === last ? el('span', { class: 'pill', text: 'Last used' }) : null)));
+    if (me && me.dev) {
+      box.append(el('a', { class: 'signin__button signin__button--test', href: '/auth/dev/login' },
+        'Test sign-in', el('small', { text: 'This computer only' })));
+    }
+    if (!providers.length && !(me && me.dev)) {
+      box.append(el('p', { class: 'note', text: 'Sign-in is not set up yet. Add the Google or Microsoft keys to backend/.env and restart the server.' }));
+    }
+  }
+
+  // The name and photo come from the sign-in and are only shown back to you. If there are none
+  // (an older sign-in), the chip is left out and Sign out stays under "Your data".
+  function showProfile(profile) {
+    const name = profile && profile.name;
+    const picture = profile && profile.picture;
+    if (!name && !picture) return;
+    const photo = $('me-photo');
+    photo.replaceChildren();
+    if (picture) {
+      const image = el('img', { src: picture, alt: '', referrerpolicy: 'no-referrer' });
+      image.addEventListener('error', () => { photo.replaceChildren(document.createTextNode(initials(name))); });
+      photo.append(image);
+    } else {
+      photo.textContent = initials(name);
+    }
+    $('me-name').textContent = name || '';
+    $('me').setAttribute('aria-label', name ? `Account of ${name}` : 'Your account');
+    $('me').hidden = false;
+    $('me').addEventListener('click', openData);
+  }
+
+  function initials(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+
+  async function forgetThisDevice() {
+    try {
+      if ('caches' in window) await Promise.all((await caches.keys()).map((key) => caches.delete(key)));
+    } catch { /* nothing to clear */ }
+  }
+
+  async function signOut() {
+    await api('/auth/logout', { method: 'POST' });
+    await forgetThisDevice();
+    location.reload();
+  }
+
+  function showAccountDelete() {
+    setTitle('Delete your account?');
+    const body = sheetBody();
+    body.replaceChildren();
+    const error = el('p', { class: 'error', role: 'alert' });
+    const confirm = el('button', { type: 'button', class: 'primary', text: 'Delete my account', onclick: async () => {
+      confirm.disabled = true;
+      try {
+        await api('/auth/account', { method: 'DELETE' });
+        await forgetThisDevice();
+        location.reload();
+      } catch (problem) {
+        error.textContent = problem.message;
+        confirm.disabled = false;
+      }
+    } });
+    body.append(
+      el('p', { class: 'note', text: 'This deletes your account and everything in it: leave, swaps, extra shifts, labels, meetings and life items. You can sign in again later, but you start from nothing. It cannot be undone.' }),
+      error, confirm, backButton(showData),
+    );
+  }
+
   // ---------- starting up ----------
 
   async function refreshAll() {
@@ -852,6 +1038,21 @@
   async function init() {
     loadThemePref();
     applyTheme();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    const message = readSignInResult();
+    const outlookMessage = readOutlookResult();
+    let me = null;
+    try {
+      me = await api('/auth/me');
+    } catch (error) {
+      showSignIn(null, error.message);
+      return;
+    }
+    if (!me.signed_in) {
+      showSignIn(me, message);
+      return;
+    }
+    showProfile(me.profile);
     $('theme').addEventListener('click', cycleTheme);
     $('add').addEventListener('click', openAdd);
     $('data-open').addEventListener('click', openData);
@@ -867,15 +1068,16 @@
       buildRing();
       await refreshAll();
       showProblem('');
+      if (outlookMessage) toast(outlookMessage);
+      syncOutlook(false);
       setInterval(renderHero, 30000);
       setInterval(() => { loadNext().catch(() => {}); }, 300000);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll().catch(() => {}); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshAll().catch(() => {}); syncOutlook(false); } });
     } catch (error) {
       $('hero-label').textContent = 'Orbitly';
       $('hero-count').textContent = 'Offline';
       showProblem(error.message);
     }
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 
   init();

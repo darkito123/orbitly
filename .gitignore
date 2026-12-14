@@ -11,3 +11,4 @@ venv/
 web/fonts/*.ttf
 web/fonts/static/
 web/fonts/README.txt
+.orbitly_secret

@@ -1,7 +1,9 @@
 /* Orbitly service worker: network first, so you always get the latest,
    with the last good copy as a fallback when the server cannot be reached. */
-const CACHE = 'orbitly-v2';
+const CACHE = 'orbitly-v5';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/fonts/DMSans-Variable.woff', '/fonts/Inter-Digits-Light.woff', '/fonts/Inter-Digits-Regular.woff'];
+
+const STATIC = new Set(SHELL.concat(['/index.html']));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -18,8 +20,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  // exports contain personal data: never keep a copy
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/export')) return;
+  // Only the app's own files are kept. Anything personal (shifts, meetings, exports, sign-in) goes straight
+  // to the server and is never copied, so nothing stays on a shared phone after sign-out.
+  if (request.method !== 'GET' || url.origin !== self.location.origin || !STATIC.has(url.pathname)) return;
   event.respondWith(
     fetch(request)
       .then((response) => {

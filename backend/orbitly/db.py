@@ -62,6 +62,22 @@ CREATE TABLE IF NOT EXISTS event_series (
     created_at   TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id         INTEGER PRIMARY KEY,
+    provider   TEXT NOT NULL,
+    subject    TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (provider, subject)
+);
+
+CREATE TABLE IF NOT EXISTS outlook_links (
+    user_id       INTEGER PRIMARY KEY,
+    refresh_token TEXT NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'ok',
+    connected_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_sync     TEXT
+);
+
 CREATE TABLE IF NOT EXISTS event_skips (
     series_id INTEGER NOT NULL,
     day       TEXT    NOT NULL,
@@ -84,6 +100,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "optional" not in columns:
         conn.execute("ALTER TABLE events ADD COLUMN optional INTEGER NOT NULL DEFAULT 0")
         conn.commit()
+    user_columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    for column in ("name", "picture"):
+        if column not in user_columns:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+    conn.commit()
 
 
 def _hhmm(value: Optional[time]) -> Optional[str]:
@@ -114,7 +135,7 @@ def _row_to_exception(row: sqlite3.Row) -> DayException:
     )
 
 
-def add_exception(conn: sqlite3.Connection, exc: DayException, user_id: int = 1) -> DayException:
+def add_exception(conn: sqlite3.Connection, exc: DayException, user_id: int) -> DayException:
     cursor = conn.execute(
         "INSERT INTO day_exceptions (user_id, day, kind, reason, label, shift_kind, start, end, note)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -135,7 +156,7 @@ def add_exception(conn: sqlite3.Connection, exc: DayException, user_id: int = 1)
     return exc
 
 
-def update_exception(conn: sqlite3.Connection, exception_id: int, exc: DayException, user_id: int = 1) -> bool:
+def update_exception(conn: sqlite3.Connection, exception_id: int, exc: DayException, user_id: int) -> bool:
     cursor = conn.execute(
         "UPDATE day_exceptions SET day = ?, kind = ?, reason = ?, label = ?, shift_kind = ?,"
         " start = ?, end = ?, note = ? WHERE id = ? AND user_id = ?",
@@ -159,7 +180,7 @@ def update_exception(conn: sqlite3.Connection, exception_id: int, exc: DayExcept
 
 def list_exceptions(
     conn: sqlite3.Connection,
-    user_id: int = 1,
+    user_id: int,
     start: Optional[date] = None,
     end: Optional[date] = None,
 ) -> list:
@@ -175,7 +196,7 @@ def list_exceptions(
     return [_row_to_exception(row) for row in conn.execute(sql, params)]
 
 
-def delete_exception(conn: sqlite3.Connection, exception_id: int, user_id: int = 1) -> bool:
+def delete_exception(conn: sqlite3.Connection, exception_id: int, user_id: int) -> bool:
     """Undo a day change. Returns False if there was nothing to delete."""
     cursor = conn.execute(
         "DELETE FROM day_exceptions WHERE id = ? AND user_id = ?", (exception_id, user_id)
@@ -201,7 +222,7 @@ def _row_to_event(row: sqlite3.Row) -> Event:
     )
 
 
-def add_event(conn: sqlite3.Connection, event: Event, user_id: int = 1) -> Event:
+def add_event(conn: sqlite3.Connection, event: Event, user_id: int) -> Event:
     cursor = conn.execute(
         "INSERT INTO events (user_id, day, kind, title, start, end, needs_office, optional, source)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -222,7 +243,7 @@ def add_event(conn: sqlite3.Connection, event: Event, user_id: int = 1) -> Event
     return event
 
 
-def update_event(conn: sqlite3.Connection, event_id: int, event: Event, user_id: int = 1) -> bool:
+def update_event(conn: sqlite3.Connection, event_id: int, event: Event, user_id: int) -> bool:
     cursor = conn.execute(
         "UPDATE events SET day = ?, kind = ?, title = ?, start = ?, end = ?, needs_office = ?, optional = ?"
         " WHERE id = ? AND user_id = ?",
@@ -245,7 +266,7 @@ def update_event(conn: sqlite3.Connection, event_id: int, event: Event, user_id:
 
 def list_events(
     conn: sqlite3.Connection,
-    user_id: int = 1,
+    user_id: int,
     start: Optional[date] = None,
     end: Optional[date] = None,
 ) -> list:
@@ -261,7 +282,7 @@ def list_events(
     return [_row_to_event(row) for row in conn.execute(sql, params)]
 
 
-def delete_event(conn: sqlite3.Connection, event_id: int, user_id: int = 1) -> bool:
+def delete_event(conn: sqlite3.Connection, event_id: int, user_id: int) -> bool:
     cursor = conn.execute("DELETE FROM events WHERE id = ? AND user_id = ?", (event_id, user_id))
     conn.commit()
     return cursor.rowcount > 0
@@ -286,7 +307,7 @@ def _row_to_series(row: sqlite3.Row) -> Series:
     )
 
 
-def add_series(conn: sqlite3.Connection, series: Series, user_id: int = 1) -> Series:
+def add_series(conn: sqlite3.Connection, series: Series, user_id: int) -> Series:
     cursor = conn.execute(
         "INSERT INTO event_series (user_id, kind, title, start_day, start, end, every_weeks, until_day, count, needs_office, optional)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -309,12 +330,12 @@ def add_series(conn: sqlite3.Connection, series: Series, user_id: int = 1) -> Se
     return series
 
 
-def get_series(conn: sqlite3.Connection, series_id: int, user_id: int = 1) -> Optional[Series]:
+def get_series(conn: sqlite3.Connection, series_id: int, user_id: int) -> Optional[Series]:
     row = conn.execute("SELECT * FROM event_series WHERE id = ? AND user_id = ?", (series_id, user_id)).fetchone()
     return _row_to_series(row) if row else None
 
 
-def update_series(conn: sqlite3.Connection, series_id: int, series: Series, user_id: int = 1) -> bool:
+def update_series(conn: sqlite3.Connection, series_id: int, series: Series, user_id: int) -> bool:
     cursor = conn.execute(
         "UPDATE event_series SET kind = ?, title = ?, start = ?, end = ?, every_weeks = ?, until_day = ?,"
         " count = ?, needs_office = ?, optional = ? WHERE id = ? AND user_id = ?",
@@ -337,7 +358,7 @@ def update_series(conn: sqlite3.Connection, series_id: int, series: Series, user
     return cursor.rowcount > 0
 
 
-def list_series(conn: sqlite3.Connection, user_id: int = 1, until: Optional[date] = None) -> list:
+def list_series(conn: sqlite3.Connection, user_id: int, until: Optional[date] = None) -> list:
     """All series that have started on or before `until` (all of them if not given)."""
     sql = "SELECT * FROM event_series WHERE user_id = ?"
     params: list = [user_id]
@@ -348,7 +369,7 @@ def list_series(conn: sqlite3.Connection, user_id: int = 1, until: Optional[date
     return [_row_to_series(row) for row in conn.execute(sql, params)]
 
 
-def delete_series(conn: sqlite3.Connection, series_id: int, user_id: int = 1) -> bool:
+def delete_series(conn: sqlite3.Connection, series_id: int, user_id: int) -> bool:
     cursor = conn.execute("DELETE FROM event_series WHERE id = ? AND user_id = ?", (series_id, user_id))
     if cursor.rowcount:
         conn.execute("DELETE FROM event_skips WHERE series_id = ?", (series_id,))
@@ -356,12 +377,19 @@ def delete_series(conn: sqlite3.Connection, series_id: int, user_id: int = 1) ->
     return cursor.rowcount > 0
 
 
-def add_skip(conn: sqlite3.Connection, series_id: int, day: date) -> None:
+def add_skip(conn: sqlite3.Connection, series_id: int, day: date, user_id: int) -> bool:
+    """Remove one day of a repeating meeting. False if the series is not yours."""
+    if get_series(conn, series_id, user_id) is None:
+        return False
     conn.execute("INSERT OR IGNORE INTO event_skips (series_id, day) VALUES (?, ?)", (series_id, day.isoformat()))
     conn.commit()
+    return True
 
 
-def remove_skip(conn: sqlite3.Connection, series_id: int, day: date) -> bool:
+def remove_skip(conn: sqlite3.Connection, series_id: int, day: date, user_id: int) -> bool:
+    """Bring a removed day back. False if the series is not yours or the day was not removed."""
+    if get_series(conn, series_id, user_id) is None:
+        return False
     cursor = conn.execute("DELETE FROM event_skips WHERE series_id = ? AND day = ?", (series_id, day.isoformat()))
     conn.commit()
     return cursor.rowcount > 0
@@ -378,10 +406,70 @@ def list_skips(conn: sqlite3.Connection, series_ids: list) -> dict:
     return skips
 
 
+# --- accounts ----------------------------------------------------------------
+# A user is only a provider name ("google", "microsoft") and the stable id that
+# provider gives us. No email, no name, no password.
+#
+# Data saved before sign-in existed belongs to user 1. Real accounts start at 2,
+# and the first real (not "dev") account takes over user 1's data, once.
+
+
+def find_user(conn: sqlite3.Connection, provider: str, subject: str) -> Optional[int]:
+    row = conn.execute("SELECT id FROM users WHERE provider = ? AND subject = ?", (provider, subject)).fetchone()
+    return row["id"] if row else None
+
+
+def user_exists(conn: sqlite3.Connection, user_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is not None
+
+
+def set_profile(conn: sqlite3.Connection, user_id: int, name: Optional[str], picture: Optional[str]) -> None:
+    """Keep the display name and photo address the sign-in gave us (only to show them back to this user)."""
+    conn.execute("UPDATE users SET name = ?, picture = ? WHERE id = ?", (name, picture, user_id))
+    conn.commit()
+
+
+def get_profile(conn: sqlite3.Connection, user_id: int) -> dict:
+    row = conn.execute("SELECT name, picture FROM users WHERE id = ?", (user_id,)).fetchone()
+    return {"name": row["name"], "picture": row["picture"]} if row else {"name": None, "picture": None}
+
+
+def real_user_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM users WHERE provider != 'dev'").fetchone()[0]
+
+
+def create_user(conn: sqlite3.Connection, provider: str, subject: str) -> int:
+    """Make an account. The first real account also takes over the data saved before sign-in."""
+    try:
+        first_real = provider != "dev" and real_user_count(conn) == 0
+        new_id = conn.execute("SELECT COALESCE(MAX(id), 1) + 1 FROM users").fetchone()[0]
+        conn.execute("INSERT INTO users (id, provider, subject) VALUES (?, ?, ?)", (new_id, provider, subject))
+        if first_real:
+            for table in ("day_exceptions", "events", "event_series"):
+                conn.execute(f"UPDATE {table} SET user_id = ? WHERE user_id = 1", (new_id,))
+        conn.commit()
+        return new_id
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        existing = find_user(conn, provider, subject)
+        if existing is None:
+            raise
+        return existing
+
+
+def delete_user(conn: sqlite3.Connection, user_id: int) -> dict:
+    """Delete the account and everything in it."""
+    removed = delete_all_user_data(conn, user_id)
+    conn.execute("DELETE FROM outlook_links WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
+    return removed
+
+
 # --- everything ----------------------------------------------------------------
 
 
-def delete_all_user_data(conn: sqlite3.Connection, user_id: int = 1) -> dict:
+def delete_all_user_data(conn: sqlite3.Connection, user_id: int) -> dict:
     """Remove everything the user entered. Returns how many of each."""
     series_ids = [row["id"] for row in conn.execute("SELECT id FROM event_series WHERE user_id = ?", (user_id,))]
     for series_id in series_ids:
@@ -391,3 +479,65 @@ def delete_all_user_data(conn: sqlite3.Connection, user_id: int = 1) -> dict:
     events = conn.execute("DELETE FROM events WHERE user_id = ?", (user_id,)).rowcount
     conn.commit()
     return {"day_changes": changes, "events": events, "series": series}
+
+
+# --- Outlook connection ----------------------------------------------------------
+
+
+def save_outlook_link(conn: sqlite3.Connection, user_id: int, locked_refresh_token: str) -> None:
+    conn.execute(
+        "INSERT INTO outlook_links (user_id, refresh_token, state, last_sync) VALUES (?, ?, 'ok', NULL)"
+        " ON CONFLICT(user_id) DO UPDATE SET refresh_token = excluded.refresh_token, state = 'ok',"
+        " connected_at = CURRENT_TIMESTAMP, last_sync = NULL",
+        (user_id, locked_refresh_token),
+    )
+    conn.commit()
+
+
+def get_outlook_link(conn: sqlite3.Connection, user_id: int) -> Optional[dict]:
+    row = conn.execute(
+        "SELECT refresh_token, state, connected_at, last_sync FROM outlook_links WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def update_outlook_link(
+    conn: sqlite3.Connection, user_id: int, *, state: Optional[str] = None,
+    last_sync: Optional[str] = None, refresh_token: Optional[str] = None,
+) -> None:
+    for column, value in (("state", state), ("last_sync", last_sync), ("refresh_token", refresh_token)):
+        if value is not None:
+            conn.execute(f"UPDATE outlook_links SET {column} = ? WHERE user_id = ?", (value, user_id))
+    conn.commit()
+
+
+def delete_outlook_link(conn: sqlite3.Connection, user_id: int) -> int:
+    """Forget the connection and remove every Outlook item. Returns how many items were removed."""
+    removed = conn.execute("DELETE FROM events WHERE user_id = ? AND source = 'outlook'", (user_id,)).rowcount
+    conn.execute("DELETE FROM outlook_links WHERE user_id = ?", (user_id,))
+    conn.commit()
+    return removed
+
+
+def replace_outlook_events(conn: sqlite3.Connection, user_id: int, events: list, first: date, last: date) -> None:
+    """Swap the Outlook items between two days for a fresh list (one transaction). Other items are untouched."""
+    try:
+        conn.execute(
+            "DELETE FROM events WHERE user_id = ? AND source = 'outlook' AND day >= ? AND day <= ?",
+            (user_id, first.isoformat(), last.isoformat()),
+        )
+        for event in events:
+            conn.execute(
+                "INSERT INTO events (user_id, day, kind, title, start, end, needs_office, optional, source)"
+                " VALUES (?, ?, ?, ?, ?, ?, 0, 0, 'outlook')",
+                (user_id, event.day.isoformat(), event.kind, event.title, event.start.isoformat(), event.end.isoformat()),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def event_source(conn: sqlite3.Connection, event_id: int, user_id: int) -> Optional[str]:
+    row = conn.execute("SELECT source FROM events WHERE id = ? AND user_id = ?", (event_id, user_id)).fetchone()
+    return row["source"] if row else None

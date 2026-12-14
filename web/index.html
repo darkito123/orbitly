@@ -12,6 +12,21 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <div id="signin" class="signin" hidden>
+    <div class="signin__card">
+      <h1 class="wordmark wordmark--big" aria-label="Orbitly">
+        <svg class="wordmark__o" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="3.2"/>
+          <circle cx="16" cy="5" r="3.6" class="wordmark__dot"/>
+        </svg><span aria-hidden="true">rbitly</span>
+      </h1>
+      <p class="signin__lead">Know your next shift.</p>
+      <p class="signin__error" id="signin-error" role="alert" hidden></p>
+      <div class="signin__buttons" id="signin-buttons"></div>
+      <p class="signin__note">Orbitly keeps one number that identifies your account, plus the name and photo Google shares to show it back to you. No email, no password.</p>
+    </div>
+  </div>
+
   <header class="top">
     <h1 class="wordmark" aria-label="Orbitly">
       <svg class="wordmark__o" viewBox="0 0 32 32" aria-hidden="true">
@@ -21,6 +36,10 @@
     </h1>
     <div class="top__actions">
       <button type="button" id="add" class="filled">Add</button>
+      <button type="button" id="me" class="me" aria-label="Your account" hidden>
+        <span class="me__photo" id="me-photo" aria-hidden="true"></span>
+        <span class="me__name" id="me-name"></span>
+      </button>
       <button type="button" id="theme" class="ghost" aria-label="Theme: automatic">Auto</button>
     </div>
   </header>

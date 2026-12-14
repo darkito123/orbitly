@@ -8,12 +8,34 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
+def _app(tmp_path, monkeypatch):
     monkeypatch.setattr("orbitly.db.DB_PATH", str(tmp_path / "api.db"))
+    monkeypatch.setenv("ORBITLY_SECRET", "t" * 40)
+    for name in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET", "ORBITLY_DEV_LOGIN"):
+        monkeypatch.delenv(name, raising=False)
     from orbitly.main import app
 
-    return TestClient(app)
+    return app
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    """A signed-in visitor."""
+    from orbitly import auth, db
+
+    app = _app(tmp_path, monkeypatch)
+    conn = db.connect()
+    user = db.create_user(conn, "google", "tester")
+    conn.close()
+    visitor = TestClient(app)
+    visitor.cookies.set(auth.SESSION_COOKIE, auth.make_session(auth.settings(), user))
+    return visitor
+
+
+@pytest.fixture()
+def anonymous(tmp_path, monkeypatch):
+    """Someone who has not signed in."""
+    return TestClient(_app(tmp_path, monkeypatch))
 
 
 def test_health(client):
@@ -98,3 +120,35 @@ def test_bad_repeat_and_editing_one_off_items(client):
     change = client.post("/exceptions", json={"day": "2026-12-16", "kind": "leave", "reason": "vacation"}).json()
     edited = client.put(f"/exceptions/{change['id']}", json={"day": "2026-12-16", "kind": "leave", "reason": "sick"})
     assert edited.status_code == 200 and edited.json()["reason"] == "sick"
+
+
+def test_nothing_personal_is_shown_without_signing_in(anonymous):
+    for path in ("/rotation", "/next", "/shifts", "/exceptions", "/events", "/export.json", "/export.csv"):
+        assert anonymous.get(path).status_code == 401, path
+    assert anonymous.post("/events", json={}).status_code == 401
+    assert anonymous.delete("/data").status_code == 401
+    assert anonymous.delete("/auth/account").status_code == 401
+
+
+def test_public_parts_stay_public(anonymous):
+    assert anonymous.get("/health").status_code == 200
+    assert anonymous.get("/").status_code == 200
+    me = anonymous.get("/auth/me").json()
+    assert me == {"signed_in": False, "providers": [], "dev": False}
+
+
+def test_a_forged_session_cookie_is_refused(anonymous):
+    anonymous.cookies.set("orbitly_session", "not-a-real-cookie")
+    assert anonymous.get("/next").status_code == 401
+
+
+def test_dev_login_is_off_by_default(anonymous):
+    assert anonymous.get("/auth/dev/login", follow_redirects=False).status_code == 404
+
+
+def test_sign_out_and_delete_account(client):
+    assert client.get("/auth/me").json()["signed_in"] is True
+    client.post("/exceptions", json={"day": "2026-12-16", "kind": "label", "label": "x"})
+    assert client.delete("/auth/account").json()["day_changes"] == 1
+    client.cookies.clear()
+    assert client.get("/auth/me").json()["signed_in"] is False

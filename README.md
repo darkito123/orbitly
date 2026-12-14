@@ -26,7 +26,7 @@ cd backend
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m pytest            # the checks
+python -m pytest            # the checks (run pip install again after an update)
 uvicorn orbitly.main:app --reload
 ```
 
@@ -42,12 +42,34 @@ Then open <http://127.0.0.1:8000/> for the app. To use it on a phone on the same
 - `PUT /series/{id}`, `DELETE /series/{id}`, `POST /series/{id}/skips` — change or remove a repeating meeting, or just one of its days.
 - `PUT /exceptions/{id}` — change a day change.
 - `GET /export.json`, `GET /export.csv`, `DELETE /data` — export and delete.
+- `GET /auth/me`, `GET /auth/{google|microsoft}/login`, `POST /auth/logout`, `DELETE /auth/account` — sign-in. Every other route needs a signed-in session (401 otherwise).
 
 To test any moment, give `/next` a `now` such as `2026-12-09T00:19:00+01:00`.
 
+## Sign-in
+
+Google or Microsoft, with the smallest permission (`openid`), so Orbitly never receives an email address or a name. It keeps three things per account: which service, that service's number for you, and the date it was created. No passwords. The browser remembers the word `google` or `microsoft` on its own device so the button I used last comes first; that word never goes to the server.
+
+- The first account to sign in becomes mine and takes over anything saved before sign-in existed. After that, new accounts are closed unless `ORBITLY_ALLOW_SIGNUPS=1`.
+- Settings go in `backend/.env` (ignored by git, never commit it):
+
+```
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+MICROSOFT_CLIENT_ID=
+MICROSOFT_CLIENT_SECRET=
+ORBITLY_DEV_LOGIN=1
+```
+
+`ORBITLY_DEV_LOGIN=1` adds a "Test sign-in" button that only works when the app is served from `localhost`. Leave it out once real sign-in works. The signing secret for the session cookie is created on first start in `backend/.orbitly_secret` (ignored by git).
+- Open the app at <http://localhost:8000/>, not `127.0.0.1`. The sign-in services and the cookie both depend on the exact address.
+- On a phone over Wi-Fi, sign-in does not work yet: both services only allow plain `http` for `localhost`. It comes with hosting (an https address).
+- Sign out, delete my account and delete all my data are in "Your data".
+- Nothing personal is kept in the browser's offline cache, so nothing stays on a shared phone after signing out.
+
 ## Known limits (step 1)
 
-- One user, no sign-in. The rotation is set in `backend/orbitly/config.py`.
+- Everyone who signs in sees my rotation (set in `backend/orbitly/config.py`), because it is not per-person yet. That is why new accounts are closed after the first one.
 - No calendar connections yet: Outlook comes after the core works.
 - Notifications (the reminder the evening before) are not built yet.
 - Meetings and life items are added by hand and cannot cross midnight yet. A repeating meeting can be changed as a whole; changing only one day of it is not built yet. Office days are a label on a day, not a repeating rule.

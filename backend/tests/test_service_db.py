@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from orbitly import db
+from helpers import db
 from orbitly.config import DEFAULT_ROTATION as ROT
 from orbitly.rotation import next_shift
 from orbitly.service import describe_next, exception_from_payload, exception_to_dict

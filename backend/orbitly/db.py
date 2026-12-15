@@ -78,6 +78,37 @@ CREATE TABLE IF NOT EXISTS outlook_links (
     last_sync     TEXT
 );
 
+CREATE TABLE IF NOT EXISTS reports (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL,
+    subject     TEXT    NOT NULL,
+    body        TEXT    NOT NULL,
+    created_at  TEXT    NOT NULL,
+    status      TEXT    NOT NULL DEFAULT 'received',
+    ticket_id   TEXT,
+    case_json   TEXT,
+    send_error  TEXT,
+    reply       TEXT,
+    replied_at  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS report_messages (
+    id         INTEGER PRIMARY KEY,
+    report_id  INTEGER NOT NULL,
+    author     TEXT    NOT NULL,   -- "user" or "owner"
+    text       TEXT    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS report_attachments (
+    id         INTEGER PRIMARY KEY,
+    report_id  INTEGER NOT NULL,
+    message_id INTEGER,            -- NULL: sent with the first message of the report
+    mime       TEXT    NOT NULL,
+    data       BLOB    NOT NULL,
+    created_at TEXT    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS event_skips (
     series_id INTEGER NOT NULL,
     day       TEXT    NOT NULL,
@@ -96,6 +127,15 @@ def connect(path: Optional[str] = None) -> sqlite3.Connection:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Add columns that older databases do not have yet."""
+    # A reply from the first version of reports becomes a message in the thread (once).
+    conn.execute(
+        "INSERT INTO report_messages (report_id, author, text, created_at) "
+        "SELECT id, 'owner', reply, COALESCE(replied_at, created_at) FROM reports r "
+        "WHERE reply IS NOT NULL AND NOT EXISTS (SELECT 1 FROM report_messages m WHERE m.report_id = r.id AND m.author = 'owner')"
+    )
+    report_columns = {row["name"] for row in conn.execute("PRAGMA table_info(reports)")}
+    if "closed_at" not in report_columns:
+        conn.execute("ALTER TABLE reports ADD COLUMN closed_at TEXT")
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
     if "optional" not in columns:
         conn.execute("ALTER TABLE events ADD COLUMN optional INTEGER NOT NULL DEFAULT 0")
@@ -461,9 +501,137 @@ def delete_user(conn: sqlite3.Connection, user_id: int) -> dict:
     """Delete the account and everything in it."""
     removed = delete_all_user_data(conn, user_id)
     conn.execute("DELETE FROM outlook_links WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM report_attachments WHERE report_id IN (SELECT id FROM reports WHERE user_id = ?)", (user_id,))
+    conn.execute("DELETE FROM report_messages WHERE report_id IN (SELECT id FROM reports WHERE user_id = ?)", (user_id,))
+    conn.execute("DELETE FROM reports WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     conn.commit()
     return removed
+
+
+# --- reports to support -----------------------------------------------------------
+# status: "received" (saved, maybe not yet checked by SupportGuard) -> "answered" (the owner replied).
+
+
+def add_report(conn: sqlite3.Connection, user_id: int, subject: str, body: str, created_at: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO reports (user_id, subject, body, created_at) VALUES (?, ?, ?, ?)",
+        (user_id, subject, body, created_at),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def count_reports_since(conn: sqlite3.Connection, user_id: int, since: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM reports WHERE user_id = ? AND created_at >= ?", (user_id, since)
+    ).fetchone()[0]
+
+
+def _report_row(row) -> dict:
+    return dict(row) if row is not None else None
+
+
+def get_report(conn: sqlite3.Connection, report_id: int, user_id: Optional[int] = None) -> Optional[dict]:
+    """One report. With user_id, only if it belongs to that person."""
+    if user_id is None:
+        row = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+    else:
+        row = conn.execute("SELECT * FROM reports WHERE id = ? AND user_id = ?", (report_id, user_id)).fetchone()
+    return _report_row(row)
+
+
+def list_reports(conn: sqlite3.Connection, user_id: Optional[int] = None) -> list:
+    """Newest first. Without user_id: every report (the owner's inbox)."""
+    if user_id is None:
+        rows = conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM reports WHERE user_id = ? ORDER BY id DESC", (user_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def save_report_triage(conn: sqlite3.Connection, report_id: int, ticket_id: Optional[str], case_json: str) -> None:
+    conn.execute(
+        "UPDATE reports SET ticket_id = ?, case_json = ?, send_error = NULL WHERE id = ?",
+        (ticket_id, case_json, report_id),
+    )
+    conn.commit()
+
+
+def save_report_error(conn: sqlite3.Connection, report_id: int, message: str) -> None:
+    conn.execute("UPDATE reports SET send_error = ? WHERE id = ?", (message[:300], report_id))
+    conn.commit()
+
+
+def add_report_message(conn: sqlite3.Connection, report_id: int, author: str, text: str, created_at: str) -> int:
+    """A line in the conversation. author is "user" or "owner"."""
+    cur = conn.execute(
+        "INSERT INTO report_messages (report_id, author, text, created_at) VALUES (?, ?, ?, ?)",
+        (report_id, author, text, created_at),
+    )
+    if author == "owner":
+        conn.execute("UPDATE reports SET reply = ?, replied_at = ?, status = 'answered' WHERE id = ?", (text, created_at, report_id))
+    else:
+        conn.execute("UPDATE reports SET status = 'received', closed_at = NULL WHERE id = ?", (report_id,))
+    conn.commit()
+    return cur.lastrowid
+
+
+def list_report_messages(conn: sqlite3.Connection, report_id: int) -> list:
+    rows = conn.execute(
+        "SELECT id, author, text, created_at FROM report_messages WHERE report_id = ? ORDER BY id", (report_id,)
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_attachment(conn: sqlite3.Connection, report_id: int, message_id, mime: str, data: bytes, created_at: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO report_attachments (report_id, message_id, mime, data, created_at) VALUES (?, ?, ?, ?, ?)",
+        (report_id, message_id, mime, data, created_at),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def list_attachments(conn: sqlite3.Connection, report_id: int) -> list:
+    """Id, message and type only: the image itself is read with get_attachment."""
+    rows = conn.execute(
+        "SELECT id, message_id, mime FROM report_attachments WHERE report_id = ? ORDER BY id", (report_id,)
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_attachment(conn: sqlite3.Connection, attachment_id: int) -> Optional[dict]:
+    """The image and the report it belongs to (so the caller can check who may see it)."""
+    row = conn.execute(
+        "SELECT a.id, a.mime, a.data, a.report_id, r.user_id FROM report_attachments a "
+        "JOIN reports r ON r.id = a.report_id WHERE a.id = ?", (attachment_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def set_report_closed(conn: sqlite3.Connection, report_id: int, closed_at: Optional[str]) -> None:
+    conn.execute("UPDATE reports SET closed_at = ? WHERE id = ?", (closed_at, report_id))
+    conn.commit()
+
+
+def delete_report(conn: sqlite3.Connection, report_id: int) -> None:
+    conn.execute("DELETE FROM report_attachments WHERE report_id = ?", (report_id,))
+    conn.execute("DELETE FROM report_messages WHERE report_id = ?", (report_id,))
+    conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
+    conn.commit()
+
+
+def count_user_messages_since(conn: sqlite3.Connection, user_id: int, since: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM report_messages m JOIN reports r ON r.id = m.report_id "
+        "WHERE r.user_id = ? AND m.author = 'user' AND m.created_at >= ?", (user_id, since)
+    ).fetchone()[0]
+
+
+def first_user_id(conn: sqlite3.Connection) -> Optional[int]:
+    row = conn.execute("SELECT MIN(id) FROM users").fetchone()
+    return row[0]
 
 
 # --- everything ----------------------------------------------------------------

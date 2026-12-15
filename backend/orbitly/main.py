@@ -11,11 +11,11 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, db, oidc, outlook
+from . import auth, db, oidc, outlook, support
 from .config import DEFAULT_ROTATION
 from .events import (
     event_from_payload,
@@ -69,6 +69,11 @@ def _session_user(request: Request, cfg: auth.Settings):
         conn.close()
 
 
+def _owner_id(conn, cfg: auth.Settings):
+    """Who may open the support inbox: ORBITLY_OWNER_USER, or else the first account ever made."""
+    return cfg.owner_user if cfg.owner_user is not None else db.first_user_id(conn)
+
+
 def current_user(request: Request) -> int:
     user = _session_user(request, auth.settings())
     if user is None:
@@ -103,6 +108,8 @@ def auth_me(request: Request) -> Response:
         conn = db.connect()
         try:
             body["profile"] = db.get_profile(conn, user)
+            body["is_owner"] = user == _owner_id(conn, cfg)
+            body["account_number"] = user
         finally:
             conn.close()
     return Response(json.dumps(body), media_type="application/json", headers=NO_STORE)
@@ -226,13 +233,15 @@ def sign_out() -> Response:
 
 
 @app.delete("/auth/account")
-def delete_account(user: int = Depends(current_user)) -> Response:
-    """Delete my account and everything in it."""
+def delete_account(background: BackgroundTasks, user: int = Depends(current_user)) -> Response:
+    """Delete my account and everything in it (SupportGuard is told to forget my reports too)."""
     conn = db.connect()
     try:
+        report_ids = [row["id"] for row in db.list_reports(conn, user)]
         removed = db.delete_user(conn, user)
     finally:
         conn.close()
+    background.add_task(_forget_in_support, report_ids)
     response = Response(json.dumps(removed), media_type="application/json", headers=NO_STORE)
     response.delete_cookie(auth.SESSION_COOKIE, path="/")
     return response
@@ -310,6 +319,350 @@ def outlook_disconnect(user: int = Depends(current_user)) -> dict:
     finally:
         conn.close()
     return {"removed": removed}
+
+
+# --- Report a problem -------------------------------------------------------------
+# A person writes a report; Orbitly saves it, sends it to SupportGuard, and keeps SupportGuard's case file for the
+# owner. The person sees "Received" until the owner reads the case file and sends a reply (see support.py).
+
+
+def _support_client():
+    """The connection to SupportGuard, or None when it is not set up. Tests replace this."""
+    return support.client_from_env()
+
+
+def owner_user(user: int = Depends(current_user)) -> int:
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        owner = _owner_id(conn, cfg)
+    finally:
+        conn.close()
+    if owner != user:
+        raise HTTPException(404, "Not found.")  # not 403: the inbox does not announce that it exists
+    return user
+
+
+def _thread(conn, report: dict) -> list:
+    """The conversation: the first message, then every message after it, oldest first. Screenshots ride along."""
+    images = db.list_attachments(conn, report["id"])
+    first = {"author": "user", "text": report["body"], "created_at": report["created_at"],
+             "images": [i["id"] for i in images if i["message_id"] is None]}
+    rest = []
+    for message in db.list_report_messages(conn, report["id"]):
+        rest.append({"author": message["author"], "text": message["text"], "created_at": message["created_at"],
+                     "images": [i["id"] for i in images if i["message_id"] == message["id"]]})
+    return [first] + rest
+
+
+def _state(report: dict, thread: list) -> str:
+    return support.state_of(thread, bool(report["case_json"]), bool(report["send_error"]), bool(report["closed_at"]))
+
+
+def _report_for_person(conn, report: dict) -> dict:
+    thread = _thread(conn, report)
+    return {
+        "id": report["id"],
+        "ticket": f"#{report['id']}",
+        "subject": report["subject"],
+        "created_at": report["created_at"],
+        "state": support.state_view(_state(report, thread), for_owner=False),
+        "updated_at": thread[-1]["created_at"],
+        "messages": thread,
+    }
+
+
+def _case(report: dict) -> dict:
+    try:
+        return json.loads(report["case_json"]) if report["case_json"] else {}
+    except ValueError:
+        return {}
+
+
+def _report_for_owner(conn, report: dict, cfg: auth.Settings, full: bool) -> dict:
+    case = _case(report)
+    thread = _thread(conn, report)
+    last_customer = max((t["created_at"] for t in thread if t["author"] == "user"), default=report["created_at"])
+    row = {
+        "id": report["id"],
+        "ticket": f"#{report['id']}",
+        "number": support.anonymous_number(cfg.secret, report["user_id"]),
+        "subject": report["subject"],
+        "created_at": report["created_at"],
+        "updated_at": thread[-1]["created_at"],
+        "state": support.state_view(_state(report, thread), for_owner=True),
+        # since when the customer has been waiting for us (None when we answered last, or it is solved)
+        "waiting_since": last_customer if thread[-1]["author"] == "user" and not report["closed_at"] else None,
+        "follow_ups": sum(1 for t in thread[1:] if t["author"] == "user"),
+        "images": sum(len(t["images"]) for t in thread),
+        "route": case.get("route"),
+        "reason": case.get("reason"),
+        "reason_label": case.get("reason_label"),
+        "headline": case.get("headline"),
+        "checked": bool(case),
+        "checking": report["send_error"] == "",       # "" = sent, answer not back yet (NULL = nothing pending)
+        "send_error": report["send_error"] or None,
+    }
+    if full:
+        row.update({"case": case, "messages": thread})
+    return row
+
+
+def _images(payload: dict) -> list:
+    try:
+        return support.parse_images(payload.get("images"))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+def _forget_in_support(report_ids: list) -> None:
+    """Best effort, in the background: tell SupportGuard these conversations are gone. If SupportGuard is off the
+    deletion here has already happened; its copy (an anonymous number and the text) stays until it is reset."""
+    client = _support_client()
+    if client is None:
+        return
+    for report_id in report_ids:
+        try:
+            client.forget(support.thread_of(report_id))
+        except (support.SupportError, AttributeError):
+            pass
+
+
+def _send_to_support(cfg: auth.Settings, report_id: int, note: str = "") -> bool:
+    """Send one report (with the person's follow-ups) to SupportGuard and keep its case file.
+    note is the owner's wording request for a re-draft (it only steers the language model).
+
+    Runs in the background, with its own database connection, because a language model can take minutes.
+    Never raises: the report is already saved."""
+    conn = db.connect()
+    try:
+        report = db.get_report(conn, report_id)
+        if report is None:
+            return False
+        client = _support_client()
+        if client is None:
+            db.save_report_error(conn, report_id, "SupportGuard is not set up yet (SUPPORTGUARD_URL and SUPPORTGUARD_SECRET).")
+            return False
+        follow_ups = [t["text"] for t in db.list_report_messages(conn, report_id) if t["author"] == "user"]
+        body = "\n\n".join([report["body"]] + follow_ups)[: support.TICKET_BODY_MAX]    # plain paragraphs: no extra words for the manual to not know
+        payload = support.ticket_payload(report_id, report["subject"], body,
+                                         support.anonymous_number(cfg.secret, report["user_id"]), len(follow_ups), note)
+        try:
+            answer = client.send(payload)
+            if "action" not in answer:
+                raise support.SupportError("SupportGuard did not return a case file")
+        except support.SupportError as error:
+            db.save_report_error(conn, report_id, str(error))
+            return False
+        ticket = answer.get("ticket_id")
+        db.save_report_triage(conn, report_id, ticket if isinstance(ticket, str) else None,
+                              json.dumps(support.summarize(answer)))
+        return True
+    finally:
+        conn.close()
+
+
+@app.get("/reports")
+def my_reports(user: int = Depends(current_user)) -> Response:
+    """Your tickets, newest first."""
+    conn = db.connect()
+    try:
+        reports = [_report_for_person(conn, r) for r in db.list_reports(conn, user)]
+    finally:
+        conn.close()
+    return Response(json.dumps(reports), media_type="application/json", headers=NO_STORE)
+
+
+@app.post("/reports", status_code=201)
+def send_report(background: BackgroundTasks, payload: dict = Body(...), user: int = Depends(current_user)) -> dict:
+    """Write to support. The report is saved first; sending it on to SupportGuard can fail without losing it."""
+    subject = support.clean_text(payload.get("subject"), support.SUBJECT_MAX)
+    body = support.clean_text(payload.get("body"), support.BODY_MAX)
+    if not subject or not body:
+        raise HTTPException(422, "Write a short title and a message.")
+    images = _images(payload)
+    cfg = auth.settings()
+    now = _now().astimezone(UTC)
+    conn = db.connect()
+    try:
+        recent = db.count_reports_since(conn, user, (now - timedelta(hours=1)).isoformat())
+        if recent >= support.MAX_PER_HOUR:
+            raise HTTPException(429, f"You sent {recent} reports in the last hour. Try again a little later.")
+        report_id = db.add_report(conn, user, subject, body, now.isoformat())
+        for mime, data in images:
+            db.add_attachment(conn, report_id, None, mime, data, now.isoformat())
+        background.add_task(_send_to_support, cfg, report_id)
+        return _report_for_person(conn, db.get_report(conn, report_id))
+    finally:
+        conn.close()
+
+
+@app.post("/reports/{report_id}/messages", status_code=201)
+def add_to_report(report_id: int, background: BackgroundTasks, payload: dict = Body(...),
+                  user: int = Depends(current_user)) -> dict:
+    """Add more information to a report, whenever it is needed, also after it was answered."""
+    text = support.clean_text(payload.get("text"), support.BODY_MAX)
+    images = _images(payload)
+    if not text and not images:
+        raise HTTPException(422, "Write your message first, or attach a screenshot.")
+    text = text or "(screenshot)"
+    cfg = auth.settings()
+    now = _now().astimezone(UTC)
+    conn = db.connect()
+    try:
+        if db.get_report(conn, report_id, user_id=user) is None:
+            raise HTTPException(404, "Report not found.")
+        recent = db.count_user_messages_since(conn, user, (now - timedelta(hours=1)).isoformat())
+        if recent >= support.MAX_FOLLOW_UPS_PER_HOUR:
+            raise HTTPException(429, "You sent a lot of messages in the last hour. Try again a little later.")
+        message_id = db.add_report_message(conn, report_id, "user", text, now.isoformat())
+        for mime, data in images:
+            db.add_attachment(conn, report_id, message_id, mime, data, now.isoformat())
+        background.add_task(_send_to_support, cfg, report_id)
+        return _report_for_person(conn, db.get_report(conn, report_id))
+    finally:
+        conn.close()
+
+
+@app.post("/reports/{report_id}/solve")
+def solve_my_report(report_id: int, user: int = Depends(current_user)) -> dict:
+    """The customer says it is solved. Writing again reopens the ticket."""
+    conn = db.connect()
+    try:
+        if db.get_report(conn, report_id, user_id=user) is None:
+            raise HTTPException(404, "Report not found.")
+        db.set_report_closed(conn, report_id, _now().astimezone(UTC).isoformat())
+        return _report_for_person(conn, db.get_report(conn, report_id))
+    finally:
+        conn.close()
+
+
+@app.get("/attachments/{attachment_id}")
+def attachment(attachment_id: int, user: int = Depends(current_user)) -> Response:
+    """A screenshot. Only the person who sent it, and the owner of the support desk, can open it."""
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        found = db.get_attachment(conn, attachment_id)
+        if found is None or user not in (found["user_id"], _owner_id(conn, cfg)):
+            raise HTTPException(404, "Not found.")
+    finally:
+        conn.close()
+    headers = {**NO_STORE, "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox"}
+    return Response(found["data"], media_type=found["mime"], headers=headers)
+
+
+@app.get("/support/inbox")
+def support_inbox(user: int = Depends(owner_user)) -> Response:
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        reports = [_report_for_owner(conn, r, cfg, full=False) for r in db.list_reports(conn)]
+    finally:
+        conn.close()
+    body = {"engine_configured": _support_client() is not None, "reports": reports}
+    return Response(json.dumps(body), media_type="application/json", headers=NO_STORE)
+
+
+def _owner_report(conn, report_id: int) -> dict:
+    report = db.get_report(conn, report_id)
+    if report is None:
+        raise HTTPException(404, "Report not found.")
+    return report
+
+
+@app.get("/support/reports/{report_id}")
+def support_report(report_id: int, user: int = Depends(owner_user)) -> Response:
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        row = _report_for_owner(conn, _owner_report(conn, report_id), cfg, full=True)
+    finally:
+        conn.close()
+    return Response(json.dumps(row), media_type="application/json", headers=NO_STORE)
+
+
+@app.post("/support/reports/{report_id}/retry")
+def support_retry(report_id: int, background: BackgroundTasks, payload: dict = Body(default=None),
+                  user: int = Depends(owner_user)) -> dict:
+    """Send a report to SupportGuard again: it was saved but SupportGuard was off or refused it, or SupportGuard
+    (or its manual, or its synonyms) changed and the owner wants a fresh look. An optional "note" asks the language
+    model for a different wording ("shorter", "ask which account type"); it never changes the route."""
+    note = support.clean_text((payload or {}).get("note"), support.NOTE_MAX) if isinstance(payload, dict) else ""
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        _owner_report(conn, report_id)
+        db.save_report_error(conn, report_id, "")      # shows "Checking" until the answer is back
+        background.add_task(_send_to_support, cfg, report_id, " ".join(note.split()))
+        return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
+    finally:
+        conn.close()
+
+
+@app.post("/support/reports/{report_id}/reply")
+def support_reply(report_id: int, payload: dict = Body(...), user: int = Depends(owner_user)) -> dict:
+    """Send a reply the person will see. This is the only way an answer reaches them. It can be used again and again.
+    With "solve": true the ticket is marked solved at the same time."""
+    text = support.clean_text(payload.get("text"), support.REPLY_MAX)
+    if not text:
+        raise HTTPException(422, "Write the reply first.")
+    cfg = auth.settings()
+    now = _now().astimezone(UTC).isoformat()
+    conn = db.connect()
+    try:
+        _owner_report(conn, report_id)
+        db.add_report_message(conn, report_id, "owner", text, now)
+        db.set_report_closed(conn, report_id, now if payload.get("solve") is True else None)
+        return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
+    finally:
+        conn.close()
+
+
+@app.post("/support/reports/{report_id}/solve")
+def support_solve(report_id: int, user: int = Depends(owner_user)) -> dict:
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        _owner_report(conn, report_id)
+        db.set_report_closed(conn, report_id, _now().astimezone(UTC).isoformat())
+        return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
+    finally:
+        conn.close()
+
+
+@app.post("/support/reports/{report_id}/reopen")
+def support_reopen(report_id: int, user: int = Depends(owner_user)) -> dict:
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        _owner_report(conn, report_id)
+        db.set_report_closed(conn, report_id, None)
+        return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
+    finally:
+        conn.close()
+
+
+@app.delete("/support/reports/{report_id}", status_code=204)
+def support_delete(report_id: int, background: BackgroundTasks, user: int = Depends(owner_user)) -> Response:
+    """Delete a ticket for good: its messages and screenshots go too, and SupportGuard forgets the conversation."""
+    conn = db.connect()
+    try:
+        _owner_report(conn, report_id)
+        db.delete_report(conn, report_id)
+    finally:
+        conn.close()
+    background.add_task(_forget_in_support, [report_id])
+    return Response(status_code=204, headers=NO_STORE)
+
+
+@app.get("/desk")
+def desk_page() -> Response:
+    """The support desk page. The page itself holds nothing: everything it shows comes from owner-only routes."""
+    page = WEB_DIR / "desk.html"
+    if not page.is_file():
+        raise HTTPException(404, "Not found.")
+    return FileResponse(page, headers=NO_STORE)
 
 
 @app.get("/health")
@@ -639,6 +992,7 @@ def export_json(user: int = Depends(current_user)) -> Response:
         events = db.list_events(conn, user)
         series_list = db.list_series(conn, user)
         skips = db.list_skips(conn, [s.id for s in series_list])
+        reports = [{"id": r["id"], "subject": r["subject"], "messages": _thread(conn, r), "closed": r["closed_at"]} for r in db.list_reports(conn, user)]
     finally:
         conn.close()
     body = {
@@ -646,6 +1000,10 @@ def export_json(user: int = Depends(current_user)) -> Response:
         "rotation": get_rotation(user),
         "day_changes": [exception_to_dict(e) for e in exceptions],
         "events": [event_to_dict(e) for e in events],
+        "reports": [
+            {"ticket": f"#{r['id']}", "title": r["subject"], "solved": r["closed"], "messages": r["messages"]}
+            for r in reports
+        ],
         "repeating": [
             {
                 "series_id": s.id,

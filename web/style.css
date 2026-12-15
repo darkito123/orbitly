@@ -512,3 +512,33 @@ input:focus, select:focus { outline: 3px solid var(--focus); outline-offset: 1px
   border: 1px solid color-mix(in srgb, var(--focus) 40%, transparent);
 }
 .signin__note { margin: 20px 0 0; color: var(--muted); font-size: 0.9rem; }
+
+/* report a problem */
+textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; resize: vertical; box-sizing: border-box; }
+.report { padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.report__title { margin: 0; font-size: 1rem; }
+.report__text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.report__reply { margin: 10px 0; padding: 10px 12px; border-left: 3px solid var(--accent, currentColor); }
+.report__case { margin: 10px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 10px; }
+.report__case details { margin: 6px 0; }
+.thread { display: grid; gap: 8px; margin: 10px 0; }
+.msg { padding: 8px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.msg--owner { border-left: 3px solid currentColor; }
+.msg p { margin: 4px 0 0; }
+
+/* ticket status chips: one colour per state, the same words' colour on the support desk */
+.chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; border: 1px solid currentColor; }
+.chip--blue { color: #7fb2ff; background: rgb(60 120 230 / 0.16); }
+.chip--amber { color: #f2b24c; background: rgb(240 170 50 / 0.16); }
+.chip--violet { color: #c4a0ff; background: rgb(150 100 230 / 0.18); }
+.chip--teal { color: #5fd6c4; background: rgb(40 190 170 / 0.16); }
+.chip--green { color: #6fdc9a; background: rgb(60 190 120 / 0.16); }
+.chip--red { color: #ff8b8b; background: rgb(230 80 80 / 0.16); }
+.ticket-row { display: grid; gap: 4px; }
+.ticket-row__top { display: flex; justify-content: space-between; align-items: center; }
+.ticket-row__code { font-variant-numeric: tabular-nums; font-weight: 700; opacity: 0.8; }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.shot { position: relative; display: block; }
+.shot img { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+.shot__x { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer; background: #222; color: #fff; line-height: 1; }
+.shot__add { text-decoration: none; border: 1px dashed currentColor; border-radius: 10px; }

@@ -1,0 +1,26 @@
+{
+  "greeting": "Hello,\n\nThank you for getting in touch with Orbitly support.",
+  "closing": "We hope this helps. If anything is unclear, just reply to this message and we will be glad to help.\n\nKind regards,\nOrbitly Support",
+  "rules": [
+    "Answer the question the customer asked, in the first sentence. Add at most one useful next step after it, and only if the sections support it.",
+    "Write the shortest complete answer. Never say the same thing twice: if two facts overlap, merge them into one sentence.",
+    "Read your reply once before checking it. Remove every sentence the customer does not need to act or understand.",
+    "Be warm and plain. Short sentences. Anyone who speaks English should understand it.",
+    "Describe what can be done, not what is wrong or missing. Avoid negative wording and never blame the customer.",
+    "Optional steps are offered, never imposed: \"If you would like to...\". Do not guess what the customer wants.",
+    "Say who does what, for example that an Owner or Admin can do a step.",
+    "One idea per paragraph. Separate paragraphs with one blank line.",
+    "Do not promise an outcome the sections do not state. Do not apologise as a filler.",
+    "Never mention the manual, section IDs, internal systems or other customers in the text of the reply."
+  ],
+  "evidence_request": "If you can, also tell us what Orbitly showed on the screen and roughly when it happened.",
+  "info_rules": [
+    "Show in one sentence that you understood what the customer reported, in the customer's own words.",
+    "Ask only what the next step needs, and at most four things. Never ask for something already in the ticket.",
+    "Ask what exactly happens, not only whether it works. Make each question specific enough that it cannot be misread.",
+    "Put the reason inside the request (\"To check whether ..., could you tell us ...?\"), so the customer sees why it matters.",
+    "Describe what is needed, never what is missing. Do not blame the customer and do not apologise.",
+    "Do not state a cause or a solution. The manual does not answer this ticket."
+  ],
+  "info_closing": "Thank you for your help. Once we have these details, a colleague will take it from there.\n\nKind regards,\nOrbitly Support"
+}

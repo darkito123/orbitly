@@ -708,10 +708,152 @@
     ));
     body.append(el('button', { type: 'button', class: 'action danger', style: 'width:100%;margin-top:14px', onclick: showDeleteConfirm }, 'Delete my changes and items', el('small', { text: 'Your rotation stays' })));
     body.append(el('button', { type: 'button', class: 'action danger', style: 'width:100%;margin-top:10px', onclick: showAccountDelete }, 'Delete my account', el('small', { text: 'Everything, including the sign-in' })));
+    body.append(el('div', { class: 'actions', style: 'margin-top:14px' },
+      el('button', { type: 'button', class: 'action', onclick: showReportForm }, 'Report a problem', el('small', { text: 'Write to support' })),
+      el('button', { type: 'button', class: 'action', onclick: showMyReports }, 'Your reports', el('small', { text: 'And the answers' })),
+    ));
+    if (state.isOwner) {
+      body.append(el('a', { class: 'action', style: 'display:block;margin-top:10px', href: '/desk', target: '_blank', rel: 'noopener' }, 'Support desk', el('small', { text: 'Opens in its own page' })));
+    }
+    body.append(el('p', { class: 'note', text: `Account number: ${state.accountNumber}${state.isOwner ? ' (owner)' : ''}` }));
     const outlookBox = el('div', { class: 'outlook-box' });
     body.append(outlookBox);
     renderOutlook(outlookBox);
     body.append(el('button', { type: 'button', class: 'secondary', text: 'Sign out', onclick: () => { signOut().catch((problem) => showProblem(problem.message)); } }));
+  }
+
+  // ----- report a problem -----
+
+  const JSON_HEADERS = { 'Content-Type': 'application/json' };
+  const when = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const chip = (view) => el('span', { class: `chip chip--${view.colour}`, text: view.label });
+
+  // A screenshot is shrunk in the browser first (max 1400 px, JPEG): it is small, and it carries no location data.
+  async function shrink(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL('image/jpeg', 0.82);
+    return { data: url.slice(url.indexOf(',') + 1), preview: url };
+  }
+
+  // The "Add a screenshot" control: returns the node and a function that gives the chosen pictures.
+  function screenshotPicker(error) {
+    const chosen = [];
+    const list = el('div', { class: 'shots' });
+    const input = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
+    const draw = () => {
+      list.replaceChildren(...chosen.map((shot, index) => el('div', { class: 'shot' },
+        el('img', { src: shot.preview, alt: `Screenshot ${index + 1}` }),
+        el('button', { type: 'button', class: 'shot__x', 'aria-label': `Remove screenshot ${index + 1}`, text: '×', onclick: () => { chosen.splice(index, 1); draw(); } }))));
+      add.hidden = chosen.length >= 3;
+    };
+    const add = el('button', { type: 'button', class: 'secondary shot__add', text: 'Add a screenshot', onclick: () => input.click() });
+    input.addEventListener('change', async () => {
+      error.textContent = '';
+      for (const file of Array.from(input.files)) {
+        if (chosen.length >= 3) { error.textContent = 'Up to 3 screenshots.'; break; }
+        try { chosen.push(await shrink(file)); } catch { error.textContent = `${file.name} could not be read as an image.`; }
+      }
+      input.value = '';
+      draw();
+    });
+    return { node: el('div', { class: 'field' }, list, add, input, el('p', { class: 'note', text: 'Only you and support can see screenshots. Hide anything private first.' })),
+             images: () => chosen.map((shot) => ({ data: shot.data })) };
+  }
+
+  function showReportForm() {
+    setTitle('Report a problem');
+    const body = sheetBody();
+    body.replaceChildren();
+    const subject = el('input', { type: 'text', id: 'rp-subject', maxlength: '100', autocomplete: 'off' });
+    const text = el('textarea', { id: 'rp-body', rows: '6', maxlength: '2000' });
+    const error = el('p', { class: 'error', role: 'alert' });
+    const shots = screenshotPicker(error);
+    const submit = el('button', { type: 'submit', class: 'primary', text: 'Send report' });
+    const form = el('form', { novalidate: true },
+      el('p', { class: 'note', text: 'Tell us what happened and what you expected. We only send the title and the message, never your name, your email or your calendar. A person reads every report before anything is sent back.' }),
+      el('div', { class: 'field' }, el('label', { for: 'rp-subject', text: 'Title' }), subject),
+      el('div', { class: 'field' }, el('label', { for: 'rp-body', text: 'What happened' }), text),
+      shots.node, error, submit, backButton(showData));
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      error.textContent = '';
+      try {
+        const made = await api('/reports', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ subject: subject.value, body: text.value, images: shots.images() }) });
+        toast(`Ticket ${made.ticket} sent`);
+        showMyReports();
+      } catch (problem) {
+        error.textContent = problem.message;
+        submit.disabled = false;
+      }
+    });
+    body.append(form);
+    subject.focus();
+  }
+
+  function threadView(messages) {
+    return el('div', { class: 'thread' }, messages.map((m) => el('div', { class: `msg msg--${m.author}` },
+      el('strong', { text: `${m.author === 'owner' ? 'Support' : 'You'} · ${when(m.created_at)}` }),
+      el('p', { class: 'report__text', text: m.text }),
+      m.images && m.images.length ? el('div', { class: 'shots' }, m.images.map((id) => el('a', { href: `/attachments/${id}`, target: '_blank', rel: 'noopener', class: 'shot' },
+        el('img', { src: `/attachments/${id}`, alt: 'Screenshot' })))) : null)));
+  }
+
+  async function showMyReports() {
+    setTitle('Your reports');
+    const body = sheetBody();
+    body.replaceChildren(el('p', { class: 'note', text: 'Loading...' }));
+    let reports;
+    try { reports = await api('/reports'); } catch (problem) { body.replaceChildren(el('p', { class: 'error', text: problem.message }), backButton(showData)); return; }
+    body.replaceChildren();
+    if (!reports.length) body.append(el('p', { class: 'note', text: 'No reports yet. If something looks wrong, use "Report a problem".' }));
+    for (const report of reports) {
+      body.append(el('button', { type: 'button', class: `action ticket-row ticket-row--${report.state.colour}`, style: 'width:100%;margin-top:8px', onclick: () => showMyReport(report.id) },
+        el('span', { class: 'ticket-row__top' }, el('span', { class: 'ticket-row__code', text: report.ticket }), chip(report.state)),
+        report.subject,
+        el('small', { text: `Updated ${when(report.updated_at)}` })));
+    }
+    body.append(el('button', { type: 'button', class: 'primary', text: 'Report a problem', onclick: showReportForm }), backButton(showData));
+  }
+
+  async function showMyReport(id) {
+    const body = sheetBody();
+    let report;
+    try { report = (await api('/reports')).find((r) => r.id === id); } catch (problem) { showProblem(problem.message); return; }
+    if (!report) { showMyReports(); return; }
+    setTitle(`Ticket ${report.ticket}`);
+    body.replaceChildren(
+      el('h3', { class: 'report__title', text: report.subject }),
+      el('p', { class: 'note' }, chip(report.state)),
+      threadView(report.messages));
+    const solved = report.state.code === 'SOLVED';
+    const text = el('textarea', { id: 'rp-more', rows: '4', maxlength: '2000' });
+    const error = el('p', { class: 'error', role: 'alert' });
+    const shots = screenshotPicker(error);
+    const send = el('button', { type: 'button', class: 'primary', text: solved ? 'Reopen with a message' : 'Send', onclick: async () => {
+      send.disabled = true;
+      error.textContent = '';
+      try {
+        await api(`/reports/${id}/messages`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ text: text.value, images: shots.images() }) });
+        toast('Message sent');
+        showMyReport(id);
+      } catch (problem) { error.textContent = problem.message; send.disabled = false; }
+    } });
+    body.append(el('div', { class: 'field' }, el('label', { for: 'rp-more', text: 'Add more information' }), text), shots.node, error, send);
+    if (!solved) {
+      body.append(el('button', { type: 'button', class: 'action', style: 'width:100%;margin-top:8px', onclick: async () => {
+        try { await api(`/reports/${id}/solve`, { method: 'POST' }); toast('Marked as solved'); showMyReport(id); } catch (problem) { showProblem(problem.message); }
+      } }, 'This is solved', el('small', { text: 'Write again any time to reopen it' })));
+    }
+    body.append(backButton(showMyReports));
   }
 
   function showDeleteConfirm() {
@@ -1052,6 +1194,8 @@
       showSignIn(me, message);
       return;
     }
+    state.isOwner = !!me.is_owner;
+    state.accountNumber = me.account_number;
     showProfile(me.profile);
     $('theme').addEventListener('click', cycleTheme);
     $('add').addEventListener('click', openAdd);

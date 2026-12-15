@@ -1,0 +1,28 @@
+{
+  "brand": "Orbitly",
+  "decline_topics": "your shifts, meetings, Outlook calendar and data in Orbitly",
+  "in_scope_words": [
+    "courier",
+    "parcel",
+    "package",
+    "delivery",
+    "appointment",
+    "shift",
+    "rotation",
+    "meeting",
+    "outlook",
+    "time zone",
+    "reminder",
+    "notification",
+    "night shift",
+    "calendar",
+    "sign in",
+    "sign-in"
+  ],
+  "ask_overrides": {
+    "LOW_CONFIDENCE": [
+      "A short description of what you are trying to do, and what you expected to happen",
+      "What Orbitly showed on the screen, including any message, and roughly when it happened"
+    ]
+  }
+}

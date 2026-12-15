@@ -1,0 +1,23 @@
+{
+  "note": "Words people use for what this manual calls something else. SupportGuard reads this file next to manual.md. A question word counts as known when any word in its group is in the manual, and a section that uses a group-mate still matches at 70 percent weight. Single words only. Keep groups tight: two words that merely appear together are not synonyms. Add a group when a real ticket was held back only because of a different word for the same thing.",
+  "groups": [
+    ["sync", "resync", "synchronise", "synchronize", "synchronisation", "synchronization", "refresh"],
+    ["connect", "connection", "integration", "integrate"],
+    ["renew", "reconnect", "reauthorise", "reauthorize", "expire"],
+    ["outlook", "microsoft", "office365", "o365", "hotmail"],
+    ["shift", "rota", "roster"],
+    ["schedule", "rota", "roster", "timetable"],
+    ["meeting", "appointment", "event"],
+    ["reminder", "notification", "alert", "notify"],
+    ["night", "overnight", "nightshift"],
+    ["timezone", "zone"],
+    ["clock", "dst", "daylight"],
+    ["holiday", "vacation", "dayoff"],
+    ["travel", "trip", "abroad"],
+    ["sign", "login", "log", "signin", "logon"],
+    ["missing", "gone", "vanish", "disappear"],
+    ["download", "export", "backup"],
+    ["cost", "price", "pricing", "fee", "subscription"],
+    ["iphone", "ipad", "ios", "android"]
+  ]
+}

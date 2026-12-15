@@ -1,0 +1,341 @@
+{
+  "_about": "Governance data for the Orbitly manual. One maintainer, so one owner. Review dates are real.",
+  "sections": {
+    "KB-101": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-102": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-103": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-104": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-105": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-106": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-107": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-108": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Shift rotation and day changes (backend/orbitly/rotation.py, config.py, web/app.js)"
+    },
+    "KB-201": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Meetings and repeats (backend/orbitly/events.py, web/app.js)"
+    },
+    "KB-202": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Meetings and repeats (backend/orbitly/events.py, web/app.js)"
+    },
+    "KB-203": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Meetings and repeats (backend/orbitly/events.py, web/app.js)"
+    },
+    "KB-204": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Meetings and repeats (backend/orbitly/events.py, web/app.js)"
+    },
+    "KB-205": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Meetings and repeats (backend/orbitly/events.py, web/app.js)"
+    },
+    "KB-301": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Clash logic (backend/orbitly/events.py find_clashes)"
+    },
+    "KB-302": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Clash logic (backend/orbitly/events.py find_clashes)"
+    },
+    "KB-303": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 120,
+      "source_of_truth": "Clash logic (backend/orbitly/events.py find_clashes)"
+    },
+    "KB-401": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-402": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-403": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-404": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-405": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-406": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-407": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-408": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-409": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-410": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 60,
+      "source_of_truth": "Outlook connection (backend/orbitly/outlook.py, web/app.js)"
+    },
+    "KB-501": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-502": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-503": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-504": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-505": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-506": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-507": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-508": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Sign-in (backend/orbitly/main.py, oidc.py)"
+    },
+    "KB-601": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Your data screen and export (backend/orbitly/export.py, web/app.js)"
+    },
+    "KB-602": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Your data screen and export (backend/orbitly/export.py, web/app.js)"
+    },
+    "KB-603": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Your data screen and export (backend/orbitly/export.py, web/app.js)"
+    },
+    "KB-604": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 90,
+      "source_of_truth": "Your data screen and export (backend/orbitly/export.py, web/app.js)"
+    },
+    "KB-701": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 30,
+      "source_of_truth": "What Orbitly is and how it is run today"
+    },
+    "KB-702": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 30,
+      "source_of_truth": "What Orbitly is and how it is run today"
+    },
+    "KB-703": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 30,
+      "source_of_truth": "What Orbitly is and how it is run today"
+    },
+    "KB-704": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 30,
+      "source_of_truth": "What Orbitly is and how it is run today"
+    }
+  }
+}

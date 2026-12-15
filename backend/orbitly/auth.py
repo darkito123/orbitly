@@ -31,6 +31,7 @@ class Settings:
     secret: str
     dev_login: bool
     allow_signups: bool
+    owner_user: Optional[int] = None  # who may open the support inbox; None = the first account
     keys: dict = field(default_factory=dict)  # provider -> (client_id, client_secret)
 
     @property
@@ -64,6 +65,7 @@ def _secret() -> str:
 
 
 def settings() -> Settings:
+    owner = os.environ.get("ORBITLY_OWNER_USER", "").strip()
     keys = {}
     for provider in PROVIDER_NAMES:
         client_id = os.environ.get(f"{provider.upper()}_CLIENT_ID", "").strip()
@@ -75,6 +77,7 @@ def settings() -> Settings:
         secret=_secret(),
         dev_login=os.environ.get("ORBITLY_DEV_LOGIN") == "1",
         allow_signups=os.environ.get("ORBITLY_ALLOW_SIGNUPS") == "1",
+        owner_user=int(owner) if owner.isdigit() else None,
         keys=keys,
     )
 

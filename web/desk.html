@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Orbitly support desk</title>
+  <link rel="stylesheet" href="/desk.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="bar__brand"><span class="bar__mark" aria-hidden="true"></span>Support desk</div>
+    <div class="bar__stats" id="stats" aria-live="polite"></div>
+    <div class="bar__right">
+      <span class="engine" id="engine"></span>
+      <a class="bar__link" href="/">Back to Orbitly</a>
+    </div>
+  </header>
+  <main class="desk" id="desk" hidden>
+    <aside class="queue" aria-label="Tickets">
+      <div class="queue__tools">
+        <div class="tabs" id="tabs" role="tablist"></div>
+        <input type="search" id="search" placeholder="Search tickets" aria-label="Search tickets" autocomplete="off">
+      </div>
+      <ol class="rows" id="rows"></ol>
+    </aside>
+    <section class="ticket" id="ticket" aria-live="polite">
+      <p class="empty">Choose a ticket from the queue.</p>
+    </section>
+  </main>
+  <p class="gate" id="gate" hidden></p>
+  <script src="/desk.js"></script>
+</body>
+</html>

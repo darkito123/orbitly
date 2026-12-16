@@ -13,9 +13,9 @@ Files:
 Try it (Windows PowerShell, from the SupportGuard folder):
 
 ```powershell
-$env:SUPPORTGUARD_KB_DIR = "C:\Users\roadt\Desktop\dev\orbitly\support\kb"
+$env:SUPPORTGUARD_KB_DIR = "<path to>\orbitly\support\kb"
 python scripts/lint_kb.py
-python scripts/try_kb.py C:\Users\roadt\Desktop\dev\orbitly\support\examples\tickets.json --full
+python scripts/try_kb.py <path to>\orbitly\support\examples\tickets.json --full
 ```
 
 Rule: when the app changes, change the section in the same commit and move its `last_reviewed` date. A section past its review date fails the linter.

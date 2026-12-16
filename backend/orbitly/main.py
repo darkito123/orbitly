@@ -136,7 +136,7 @@ def dev_sign_in() -> RedirectResponse:
 
 
 @app.get("/auth/demo/login")
-def demo_sign_in(background: BackgroundTasks) -> RedirectResponse:
+def demo_sign_in(background: BackgroundTasks, to: str = Query("/")) -> RedirectResponse:
     """Demo mode only: a new throw-away account with invented data and three sample tickets. Anywhere else this does not exist."""
     cfg = auth.settings()
     if not cfg.demo:
@@ -155,7 +155,8 @@ def demo_sign_in(background: BackgroundTasks) -> RedirectResponse:
         return _sign_in_failed("demo_full")
     for report_id in sent:
         background.add_task(_send_to_support, cfg, report_id)
-    response = RedirectResponse("/", status_code=303, headers=NO_STORE)
+    # Only these two places are allowed, so the link cannot send a visitor to another site.
+    response = RedirectResponse("/desk" if to == "/desk" else "/", status_code=303, headers=NO_STORE)
     _set_session(response, cfg, user)
     return response
 

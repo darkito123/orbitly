@@ -1210,7 +1210,7 @@
     if (state.demo) {
       // The demo owner can reach the support desk from here as well as from Your data.
       document.querySelector('.foot').append(el('a', { class: 'link', href: '/desk', target: '_blank', rel: 'noopener', style: 'display:block;margin-top:8px', text: 'Support desk (you are the demo owner)' }));
-      document.querySelector('.foot').append(el('p', { class: 'note', text: 'Demo: all shifts, meetings and changes here are invented. You are also the owner of a demo support desk: Your data → Open the support desk shows the tickets of invented customers and how SupportGuard handles them. This account is deleted after a day.' }));
+      document.querySelector('.foot').append(el('p', { class: 'note', text: 'Demo: everything here is invented, and this account is deleted after a day. You are also the owner of a demo support desk: it shows the tickets of invented customers and how SupportGuard handles them.' }));
     }
     showProfile(me.profile);
     $('theme').addEventListener('click', cycleTheme);

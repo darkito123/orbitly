@@ -399,7 +399,17 @@
 
   async function start() {
     try { await loadQueue(); } catch (error) {
-      if (error.status === 401) gate('Sign in to Orbitly first.', 'Go to Orbitly');
+      if (error.status === 401) {
+        // On the public demo there is no sign-in: offer to start a demo visit and come straight back to the desk.
+        let demo = false;
+        try { demo = !!(await (await fetch('/auth/me')).json()).demo; } catch { /* treat as not a demo */ }
+        if (demo) {
+          $('desk').hidden = true;
+          const box = $('gate');
+          box.hidden = false;
+          box.replaceChildren('This is the demo support desk. Start a demo visit to see the invented customers\u2019 tickets. ', el('a', { href: '/auth/demo/login?to=/desk', text: 'Start the demo' }));
+        } else gate('Sign in to Orbitly first.', 'Go to Orbitly');
+      }
       else if (error.status === 404) gate('Nothing to see here.', 'Back to Orbitly');
       else gate(`The desk could not load: ${error.message}.`, 'Back to Orbitly');
       return;

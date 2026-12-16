@@ -193,3 +193,12 @@ def test_a_demo_cookie_does_not_open_the_real_app(monkeypatch):
     cookie = auth.make_session(demo_settings, 2)
     assert auth.read_session(demo_settings, cookie) == 2
     assert auth.read_session(real_settings, cookie) is None
+
+
+def test_demo_login_can_go_straight_to_the_desk_but_only_there(tmp_path, monkeypatch):
+    """The desk page links to /auth/demo/login?to=/desk; any other target must fall back to the home page."""
+    app = _app(tmp_path, monkeypatch)
+    to_desk = TestClient(app).get("/auth/demo/login?to=/desk", follow_redirects=False)
+    assert to_desk.status_code == 303 and to_desk.headers["location"] == "/desk"
+    elsewhere = TestClient(app).get("/auth/demo/login?to=https://example.com", follow_redirects=False)
+    assert elsewhere.status_code == 303 and elsewhere.headers["location"] == "/"

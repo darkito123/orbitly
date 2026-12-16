@@ -107,3 +107,13 @@ textarea { width: 100%; min-height: 160px; padding: 10px; font: inherit; border:
   .ticket { padding: 14px; }
 }
 @media (prefers-reduced-motion: no-preference) { .row { transition: background 0.12s; } }
+
+.check { margin: 8px 0 0; }
+.check__list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.check__item { padding: 6px 10px; border-left: 4px solid var(--line); background: var(--panel, #f6f6f4); font-size: 0.92rem; }
+.check__item--ok { border-left-color: #2f7d4f; }
+.check__item--partly { border-left-color: #b7791f; }
+.check__item--no { border-left-color: #b3261e; }
+.check__tag { font-weight: 600; margin-right: 4px; }
+.check__where { color: var(--muted, #666); }
+.hint.ok, p.ok { color: #2f7d4f; }

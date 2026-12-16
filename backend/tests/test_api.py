@@ -134,7 +134,7 @@ def test_public_parts_stay_public(anonymous):
     assert anonymous.get("/health").status_code == 200
     assert anonymous.get("/").status_code == 200
     me = anonymous.get("/auth/me").json()
-    assert me == {"signed_in": False, "providers": [], "dev": False}
+    assert me == {"signed_in": False, "providers": [], "dev": False, "demo": False}
 
 
 def test_a_forged_session_cookie_is_refused(anonymous):

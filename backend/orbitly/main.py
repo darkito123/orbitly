@@ -7,6 +7,7 @@ Then open:       http://127.0.0.1:8000/docs   (a page where you can try every en
 from __future__ import annotations
 
 import json
+import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -15,7 +16,7 @@ from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Quer
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, db, oidc, outlook, support
+from . import auth, db, demo, oidc, outlook, support
 from .config import DEFAULT_ROTATION
 from .events import (
     event_from_payload,
@@ -70,7 +71,9 @@ def _session_user(request: Request, cfg: auth.Settings):
 
 
 def _owner_id(conn, cfg: auth.Settings):
-    """Who may open the support inbox: ORBITLY_OWNER_USER, or else the first account ever made."""
+    """Who may open the support inbox: ORBITLY_OWNER_USER, or else the first account ever made. Nobody in demo mode."""
+    if cfg.demo:
+        return None
     return cfg.owner_user if cfg.owner_user is not None else db.first_user_id(conn)
 
 
@@ -103,12 +106,13 @@ def auth_me(request: Request) -> Response:
         "signed_in": user is not None,
         "providers": [{"id": p, "name": auth.PROVIDER_NAMES[p]} for p in cfg.configured()],
         "dev": auth.dev_login_allowed(cfg),
+        "demo": cfg.demo,
     }
     if user is not None:
         conn = db.connect()
         try:
-            body["profile"] = db.get_profile(conn, user)
-            body["is_owner"] = user == _owner_id(conn, cfg)
+            body["profile"] = {"name": "Demo Owner", "picture": None} if cfg.demo else db.get_profile(conn, user)
+            body["is_owner"] = cfg.demo or user == _owner_id(conn, cfg)
             body["account_number"] = user
         finally:
             conn.close()
@@ -126,6 +130,31 @@ def dev_sign_in() -> RedirectResponse:
         user = db.find_user(conn, "dev", "dev") or db.create_user(conn, "dev", "dev")
     finally:
         conn.close()
+    response = RedirectResponse("/", status_code=303, headers=NO_STORE)
+    _set_session(response, cfg, user)
+    return response
+
+
+@app.get("/auth/demo/login")
+def demo_sign_in(background: BackgroundTasks) -> RedirectResponse:
+    """Demo mode only: a new throw-away account with invented data and three sample tickets. Anywhere else this does not exist."""
+    cfg = auth.settings()
+    if not cfg.demo:
+        raise HTTPException(404, "Not found")
+    now = _now()
+    conn = db.connect()
+    try:
+        gone = demo.expire(conn)
+        user = demo.start_visit(conn, now.date(), ROTATION.tz)
+        sent = demo.add_sample_reports(conn, user, now.astimezone(UTC).isoformat()) if user else []
+    finally:
+        conn.close()
+    if gone:
+        background.add_task(_forget_in_support, gone)
+    if not user:
+        return _sign_in_failed("demo_full")
+    for report_id in sent:
+        background.add_task(_send_to_support, cfg, report_id)
     response = RedirectResponse("/", status_code=303, headers=NO_STORE)
     _set_session(response, cfg, user)
     return response
@@ -333,6 +362,8 @@ def _support_client():
 
 def owner_user(user: int = Depends(current_user)) -> int:
     cfg = auth.settings()
+    if cfg.demo:
+        return user  # in the demo every visitor plays the owner of their own tickets (see _owner_report)
     conn = db.connect()
     try:
         owner = _owner_id(conn, cfg)
@@ -409,6 +440,8 @@ def _report_for_owner(conn, report: dict, cfg: auth.Settings, full: bool) -> dic
 
 
 def _images(payload: dict) -> list:
+    if auth.settings().demo and payload.get("images"):
+        raise HTTPException(422, "Screenshots are switched off in the demo.")
     try:
         return support.parse_images(payload.get("images"))
     except ValueError as error:
@@ -557,15 +590,17 @@ def support_inbox(user: int = Depends(owner_user)) -> Response:
     cfg = auth.settings()
     conn = db.connect()
     try:
-        reports = [_report_for_owner(conn, r, cfg, full=False) for r in db.list_reports(conn)]
+        rows = db.list_reports_of(conn, db.demo_family(conn, user)) if cfg.demo else db.list_reports(conn)
+        reports = [_report_for_owner(conn, r, cfg, full=False) for r in rows]
     finally:
         conn.close()
     body = {"engine_configured": _support_client() is not None, "reports": reports}
     return Response(json.dumps(body), media_type="application/json", headers=NO_STORE)
 
 
-def _owner_report(conn, report_id: int) -> dict:
-    report = db.get_report(conn, report_id)
+def _owner_report(conn, report_id: int, user: int) -> dict:
+    cfg = auth.settings()
+    report = db.get_report_of(conn, report_id, db.demo_family(conn, user)) if cfg.demo else db.get_report(conn, report_id)
     if report is None:
         raise HTTPException(404, "Report not found.")
     return report
@@ -576,7 +611,7 @@ def support_report(report_id: int, user: int = Depends(owner_user)) -> Response:
     cfg = auth.settings()
     conn = db.connect()
     try:
-        row = _report_for_owner(conn, _owner_report(conn, report_id), cfg, full=True)
+        row = _report_for_owner(conn, _owner_report(conn, report_id, user), cfg, full=True)
     finally:
         conn.close()
     return Response(json.dumps(row), media_type="application/json", headers=NO_STORE)
@@ -592,12 +627,55 @@ def support_retry(report_id: int, background: BackgroundTasks, payload: dict = B
     cfg = auth.settings()
     conn = db.connect()
     try:
-        _owner_report(conn, report_id)
+        _owner_report(conn, report_id, user)
         db.save_report_error(conn, report_id, "")      # shows "Checking" until the answer is back
         background.add_task(_send_to_support, cfg, report_id, " ".join(note.split()))
         return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
     finally:
         conn.close()
+
+
+def _brief_for(report_id: int, note: str, user: int) -> str:
+    cfg = auth.settings()
+    conn = db.connect()
+    try:
+        report = _owner_report(conn, report_id, user)
+        thread = _thread(conn, report)
+        case = _case(report)
+        number = support.anonymous_number(cfg.secret, report["user_id"])
+        subject = report["subject"]
+    finally:
+        conn.close()
+    thread = [{"author": m["author"], "text": m["text"], "created_at": m["created_at"]} for m in thread]
+    return support.build_brief(number=number, subject=subject, thread=thread, case=case, note=note)
+
+
+@app.get("/support/reports/{report_id}/brief")
+def support_brief(report_id: int, note: str = "", user: int = Depends(owner_user)) -> Response:
+    """The text to paste into any assistant to draft the reply (the whole conversation, the manual, the first check)."""
+    text = _brief_for(report_id, " ".join(support.clean_text(note, support.NOTE_MAX).split()), user)
+    return Response(json.dumps({"text": text}), media_type="application/json", headers=NO_STORE)
+
+
+@app.post("/support/reports/{report_id}/draft")
+def support_draft(report_id: int, payload: dict = Body(default=None), user: int = Depends(owner_user)) -> Response:
+    """Draft a reply with the local model from the same brief. Nothing is saved or sent: the text goes into the owner's box."""
+    note = support.clean_text((payload or {}).get("note"), support.NOTE_MAX) if isinstance(payload, dict) else ""
+    brief = _brief_for(report_id, " ".join(note.split()), user)
+    if auth.settings().demo and not (os.environ.get("ORBITLY_DRAFT_MODEL") or os.environ.get("SUPPORTGUARD_MODEL")):
+        raise HTTPException(502, "Drafting with a language model is switched off in this demo. Use \"Copy brief for any AI\", or write the reply yourself.")
+    try:
+        answer = support.draft_with_local_model(brief)
+    except support.SupportError as error:
+        raise HTTPException(502, str(error))
+    reply, owner_note = support.split_note(answer)
+    return Response(json.dumps({"text": reply, "note": owner_note}), media_type="application/json", headers=NO_STORE)
+
+
+@app.get("/support/manual")
+def support_manual(user: int = Depends(owner_user)) -> Response:
+    """The manual's sections, for the desk's check of a reply."""
+    return Response(json.dumps({"sections": support.load_manual()}), media_type="application/json", headers=NO_STORE)
 
 
 @app.post("/support/reports/{report_id}/reply")
@@ -611,7 +689,7 @@ def support_reply(report_id: int, payload: dict = Body(...), user: int = Depends
     now = _now().astimezone(UTC).isoformat()
     conn = db.connect()
     try:
-        _owner_report(conn, report_id)
+        _owner_report(conn, report_id, user)
         db.add_report_message(conn, report_id, "owner", text, now)
         db.set_report_closed(conn, report_id, now if payload.get("solve") is True else None)
         return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
@@ -624,7 +702,7 @@ def support_solve(report_id: int, user: int = Depends(owner_user)) -> dict:
     cfg = auth.settings()
     conn = db.connect()
     try:
-        _owner_report(conn, report_id)
+        _owner_report(conn, report_id, user)
         db.set_report_closed(conn, report_id, _now().astimezone(UTC).isoformat())
         return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
     finally:
@@ -636,7 +714,7 @@ def support_reopen(report_id: int, user: int = Depends(owner_user)) -> dict:
     cfg = auth.settings()
     conn = db.connect()
     try:
-        _owner_report(conn, report_id)
+        _owner_report(conn, report_id, user)
         db.set_report_closed(conn, report_id, None)
         return _report_for_owner(conn, db.get_report(conn, report_id), cfg, full=True)
     finally:
@@ -648,7 +726,7 @@ def support_delete(report_id: int, background: BackgroundTasks, user: int = Depe
     """Delete a ticket for good: its messages and screenshots go too, and SupportGuard forgets the conversation."""
     conn = db.connect()
     try:
-        _owner_report(conn, report_id)
+        _owner_report(conn, report_id, user)
         db.delete_report(conn, report_id)
     finally:
         conn.close()

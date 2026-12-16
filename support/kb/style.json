@@ -2,7 +2,7 @@
   "greeting": "Hello,\n\nThank you for getting in touch with Orbitly support.",
   "closing": "We hope this helps. If anything is unclear, just reply to this message and we will be glad to help.\n\nKind regards,\nOrbitly Support",
   "rules": [
-    "Answer the question the customer asked, in the first sentence. Add at most one useful next step after it, and only if the sections support it.",
+    "Answer the question the customer asked, in the first sentence. Add at most one useful next step after it, and only if the manual supports it.",
     "Write the shortest complete answer. Never say the same thing twice: if two facts overlap, merge them into one sentence.",
     "Read your reply once before checking it. Remove every sentence the customer does not need to act or understand.",
     "Be warm and plain. Short sentences. Anyone who speaks English should understand it.",
@@ -10,7 +10,7 @@
     "Optional steps are offered, never imposed: \"If you would like to...\". Do not guess what the customer wants.",
     "Say who does what, for example that an Owner or Admin can do a step.",
     "One idea per paragraph. Separate paragraphs with one blank line.",
-    "Do not promise an outcome the sections do not state. Do not apologise as a filler.",
+    "Do not promise an outcome the manual does not state. Do not apologise as a filler.",
     "Never mention the manual, section IDs, internal systems or other customers in the text of the reply."
   ],
   "evidence_request": "If you can, also tell us what Orbitly showed on the screen and roughly when it happened.",
@@ -22,5 +22,28 @@
     "Describe what is needed, never what is missing. Do not blame the customer and do not apologise.",
     "Do not state a cause or a solution. The manual does not answer this ticket."
   ],
-  "info_closing": "Thank you for your help. Once we have these details, a colleague will take it from there.\n\nKind regards,\nOrbitly Support"
+  "info_closing": "Thank you for your help. Once we have these details, a colleague will take it from there.\n\nKind regards,\nOrbitly Support",
+  "examples": [
+    {
+      "situation": "The manual answers the question",
+      "text": "Hello,\n\nThank you for getting in touch with Orbitly support.\n\nOrbitly checks Outlook when you open the app or come back to it, and at most once every 5 minutes. To check straight away, press Update now in Your data.\n\nIf the meeting is still missing after that, please reply with what Orbitly shows and roughly when you looked, so we can look into it.\n\nKind regards,\nOrbitly Support"
+    },
+    {
+      "situation": "Something is not available yet: lead with what is, then the limit",
+      "text": "Hello,\n\nThank you for getting in touch with Orbitly support.\n\nThe countdown on the Next screen shows how long is left until your next shift while the app is open. Reminders before a shift are planned but not built yet, so nothing notifies you for now.\n\nKind regards,\nOrbitly Support"
+    },
+    {
+      "situation": "We need details: say why, ask what exactly happens, at most four things",
+      "text": "Hello,\n\nThank you for letting us know that your Outlook meetings stopped showing up.\n\nTo find out whether the connection or the calendar is the cause, could you tell us:\n- What Orbitly shows in the Outlook box on Your data\n- Whether the meeting is visible in Outlook itself\n- Roughly when you last saw it in Orbitly\n\nOnce we have these details, a colleague will take it from there.\n\nKind regards,\nOrbitly Support"
+    },
+    {
+      "situation": "A fix was made: say 'should now', ask them to check, say what to send if not",
+      "text": "Hello,\n\nThank you for your patience.\n\nWe made a change, and this should now work. Please reload Orbitly and try again.\n\nIf it still happens, reply with what Orbitly shows and roughly when it happened.\n\nKind regards,\nOrbitly Support"
+    },
+    {
+      "situation": "The customer says it is solved",
+      "text": "Hello,\n\nWe are happy to hear it works now. We will close this ticket. If it happens again, just add a message here and it opens again.\n\nKind regards,\nOrbitly Support"
+    }
+  ],
+  "examples_note": "These show tone, order and length only. Every fact in a real reply comes from the manual and the ticket."
 }

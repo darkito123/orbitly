@@ -701,6 +701,7 @@
     setTitle('Your data');
     const body = sheetBody();
     body.replaceChildren();
+    if (state.demo) body.append(el('p', { class: 'sheet__sub', text: 'Signed in as Demo Owner (a made-up profile). As the owner you can open the support desk below, report a problem, and read the answers.' }));
     body.append(el('p', { class: 'sheet__sub', text: 'Everything you entered is yours. Download it, or delete it.' }));
     body.append(el('div', { class: 'actions' },
       el('a', { class: 'action', href: '/export.json', download: 'orbitly-export.json' }, 'Download all', el('small', { text: 'JSON file' })),
@@ -713,12 +714,14 @@
       el('button', { type: 'button', class: 'action', onclick: showMyReports }, 'Your reports', el('small', { text: 'And the answers' })),
     ));
     if (state.isOwner) {
-      body.append(el('a', { class: 'action', style: 'display:block;margin-top:10px', href: '/desk', target: '_blank', rel: 'noopener' }, 'Support desk', el('small', { text: 'Opens in its own page' })));
+      body.append(el('a', { class: 'action', style: 'display:block;margin-top:10px', href: '/desk', target: '_blank', rel: 'noopener' }, state.demo ? 'Open the support desk' : 'Support desk', el('small', { text: state.demo ? 'You are the demo owner: invented customers\' tickets' : 'Opens in its own page' })));
     }
-    body.append(el('p', { class: 'note', text: `Account number: ${state.accountNumber}${state.isOwner ? ' (owner)' : ''}` }));
-    const outlookBox = el('div', { class: 'outlook-box' });
-    body.append(outlookBox);
-    renderOutlook(outlookBox);
+    body.append(el('p', { class: 'note', text: `Account number: ${state.accountNumber}${state.demo ? ' (demo owner)' : state.isOwner ? ' (owner)' : ''}` }));
+    if (!state.demo) {
+      const outlookBox = el('div', { class: 'outlook-box' });
+      body.append(outlookBox);
+      renderOutlook(outlookBox);
+    }
     body.append(el('button', { type: 'button', class: 'secondary', text: 'Sign out', onclick: () => { signOut().catch((problem) => showProblem(problem.message)); } }));
   }
 
@@ -745,6 +748,7 @@
 
   // The "Add a screenshot" control: returns the node and a function that gives the chosen pictures.
   function screenshotPicker(error) {
+    if (state.demo) return { node: el('p', { class: 'note', text: 'Screenshots are switched off in the demo.' }), images: () => [] };
     const chosen = [];
     const list = el('div', { class: 'shots' });
     const input = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', multiple: true, hidden: true });
@@ -1010,6 +1014,7 @@
     provider_unreachable: 'Could not reach the sign-in service. Try again.',
     provider_refused: 'The sign-in service refused the request. Try again.',
     no_calendar: 'Microsoft did not allow calendar access, so Outlook was not connected.',
+    demo_full: 'The demo is busy right now. Try again in a little while.',
   };
 
   // The browser remembers one word (google or microsoft) so the button you used last comes first.
@@ -1096,6 +1101,11 @@
     const providers = ((me && me.providers) || []).slice();
     const last = lastUsed();
     providers.sort((a, b) => (b.id === last) - (a.id === last));
+    if (me && me.demo) {
+      box.append(el('a', { class: 'signin__button', href: '/auth/demo/login' },
+        'Try the demo', el('small', { text: 'Invented data, no sign-in' })));
+      document.querySelector('.signin__note').textContent = 'This is a demo with invented shifts and meetings. Nothing you enter is real, and the demo account is deleted after a day.';
+    }
     providers.forEach((provider) => box.append(el('a', { class: 'signin__button', href: `/auth/${provider.id}/login` },
       `Continue with ${provider.name}`,
       provider.id === last ? el('span', { class: 'pill', text: 'Last used' }) : null)));
@@ -1103,7 +1113,7 @@
       box.append(el('a', { class: 'signin__button signin__button--test', href: '/auth/dev/login' },
         'Test sign-in', el('small', { text: 'This computer only' })));
     }
-    if (!providers.length && !(me && me.dev)) {
+    if (!providers.length && !(me && (me.dev || me.demo))) {
       box.append(el('p', { class: 'note', text: 'Sign-in is not set up yet. Add the Google or Microsoft keys to backend/.env and restart the server.' }));
     }
   }
@@ -1195,7 +1205,13 @@
       return;
     }
     state.isOwner = !!me.is_owner;
+    state.demo = !!me.demo;
     state.accountNumber = me.account_number;
+    if (state.demo) {
+      // The demo owner can reach the support desk from here as well as from Your data.
+      document.querySelector('.foot').append(el('a', { class: 'link', href: '/desk', target: '_blank', rel: 'noopener', style: 'display:block;margin-top:8px', text: 'Support desk (you are the demo owner)' }));
+      document.querySelector('.foot').append(el('p', { class: 'note', text: 'Demo: all shifts, meetings and changes here are invented. You are also the owner of a demo support desk: Your data → Open the support desk shows the tickets of invented customers and how SupportGuard handles them. This account is deleted after a day.' }));
+    }
     showProfile(me.profile);
     $('theme').addEventListener('click', cycleTheme);
     $('add').addEventListener('click', openAdd);

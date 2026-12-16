@@ -33,6 +33,7 @@ class Settings:
     allow_signups: bool
     owner_user: Optional[int] = None  # who may open the support inbox; None = the first account
     keys: dict = field(default_factory=dict)  # provider -> (client_id, client_secret)
+    demo: bool = False  # demo mode: invented data only, no real sign-in, no Outlook, no support inbox
 
     @property
     def secure_cookies(self) -> bool:
@@ -72,13 +73,17 @@ def settings() -> Settings:
         client_secret = os.environ.get(f"{provider.upper()}_CLIENT_SECRET", "").strip()
         if client_id and client_secret:
             keys[provider] = (client_id, client_secret)
+    demo = os.environ.get("ORBITLY_DEMO") == "1"
+    if demo:
+        keys = {}  # a demo never offers a real sign-in or an Outlook connection, even if keys are set
     return Settings(
         base_url=os.environ.get("ORBITLY_BASE_URL", "http://localhost:8000").rstrip("/"),
-        secret=_secret(),
-        dev_login=os.environ.get("ORBITLY_DEV_LOGIN") == "1",
+        secret=_secret() + ("-demo" if demo else ""),  # a demo cookie must never open the real app (same host, other port)
+        dev_login=os.environ.get("ORBITLY_DEV_LOGIN") == "1" and not demo,
         allow_signups=os.environ.get("ORBITLY_ALLOW_SIGNUPS") == "1",
-        owner_user=int(owner) if owner.isdigit() else None,
+        owner_user=int(owner) if owner.isdigit() and not demo else None,
         keys=keys,
+        demo=demo,
     )
 
 

@@ -1,0 +1,11 @@
+# Free hosting of the public demo on Render (https://render.com). Connect this repository once and Render builds
+# the Dockerfile. The free plan sleeps after a quiet while and takes about a minute to wake up on the next visit.
+services:
+  - type: web
+    name: orbitly-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ORBITLY_SECRET
+        generateValue: true

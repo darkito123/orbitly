@@ -220,3 +220,50 @@ def test_solve_reopen_and_delete(tmp_path, monkeypatch):
 def test_the_desk_page_is_served(tmp_path, monkeypatch):
     owner, other, _, _ = _setup(tmp_path, monkeypatch, None)
     assert owner.get("/desk").status_code in (200, 404)    # 404 only when the web folder has no desk.html
+
+
+def test_the_brief_and_the_manual_are_for_the_owner_only(tmp_path, monkeypatch):
+    owner, other, _, _ = _setup(tmp_path, monkeypatch, FakeSupportGuard(ANSWER))
+    other.post("/reports", json={"subject": "Shifts", "body": "Why do shifts repeat?"})
+    brief = owner.get("/support/reports/1/brief", params={"note": "Shorter"})
+    assert brief.status_code == 200
+    text = brief.json()["text"]
+    assert "Why do shifts repeat?" in text and "Shorter" in text and "[KB-101]" in text
+    assert other.get("/support/reports/1/brief").status_code == 404      # the customer cannot even see that it exists
+    assert other.get("/support/manual").status_code == 404
+    assert len(owner.get("/support/manual").json()["sections"]) >= 30
+
+
+def test_a_draft_from_the_local_model_is_returned_not_saved_or_sent(tmp_path, monkeypatch):
+    from orbitly import support
+
+    owner, other, _, _ = _setup(tmp_path, monkeypatch, FakeSupportGuard(ANSWER))
+    other.post("/reports", json={"subject": "Shifts", "body": "Why do shifts repeat?"})
+    seen = {}
+
+    def fake(brief):
+        seen["brief"] = brief
+        return "Hello,\n\nHere is an answer.\n\nNOTE FOR OWNER: check the date."
+
+    monkeypatch.setattr(support, "draft_with_local_model", fake)
+    answer = owner.post("/support/reports/1/draft", json={"note": "Friendlier"})
+    assert answer.status_code == 200
+    assert answer.json() == {"text": "Hello,\n\nHere is an answer.", "note": "check the date."}
+    assert "Friendlier" in seen["brief"]
+    shown = other.get("/reports").json()[0]
+    assert [m["author"] for m in shown["messages"]] == ["user"]          # nothing reached the customer
+    assert other.post("/support/reports/1/draft", json={}).status_code == 404
+
+
+def test_a_local_model_that_is_off_gives_a_plain_message(tmp_path, monkeypatch):
+    from orbitly import support
+
+    owner, other, _, _ = _setup(tmp_path, monkeypatch, FakeSupportGuard(ANSWER))
+    other.post("/reports", json={"subject": "Shifts", "body": "Why do shifts repeat?"})
+
+    def off(brief):
+        raise support.SupportError("The local model did not answer (OSError). Is Ollama running?")
+
+    monkeypatch.setattr(support, "draft_with_local_model", off)
+    answer = owner.post("/support/reports/1/draft", json={})
+    assert answer.status_code == 502 and "Ollama" in answer.json()["detail"]

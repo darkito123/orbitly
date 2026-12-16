@@ -22,13 +22,45 @@
     { label: 'Closing', text: 'Hello,\n\nWe are closing this ticket. If it happens again, add a message here and the ticket opens again.\n\nOrbitly Support' },
   ];
 
-  // One-click wording requests for a re-draft. They only fill the instruction box (which you can edit), and the model
-  // gets them as a request about tone, length and focus: it still cannot say anything the manual does not support.
+  // One-click wording requests. They only fill the instruction box (which you can edit); the request is added to the
+  // brief, so any assistant (or the local model) sees it.
   const TWEAKS = ['Ask only for the time it happened', 'Do not ask for a screenshot', 'Shorter', 'Friendlier', 'Ask which account type', 'Plain numbered steps'];
 
-  const view = { tickets: [], filter: 'todo', query: '', current: null, engine: false, seen: null };
+  // ----- the check of a reply -----
+  // The reply may come from any assistant. This compares each statement with the manual and shows which ones the manual
+  // does not support. It is advice for you, never a block: you decide what is sent.
+  const STOP = new Set('the and for are was were with that this you your our not can will would could should have has had from but all any its it is be to of in on at by an as or if so we us do does did than then them they their there here what when which who how why please thanks thank hello kind regards just also may might one two get got let see use used using want like need needs able still more most very'.split(' '));
+  const stem = (w) => w.replace(/(ing|ed|es|s)$/, '');
+  function words(text) {
+    return new Set((text.toLowerCase().match(/[a-z0-9]+/g) || []).filter((w) => w.length >= 3 || /\d/.test(w)).filter((w) => !STOP.has(w)).map(stem));
+  }
+  const PROMISE = /\b(we will|we'll|within \d+|guarantee|by tomorrow|by monday|next week|refund|for free|always|never)\b/i;
+  const SKIP = /^(hello|hi|dear|kind regards|best regards|regards|thank you for (getting in touch|your|letting)|thanks for (the|your|getting|contacting)|here is what our manual says|please let us know if|orbitly support|we hope this helps|if anything is unclear|once we have)/i;
+  function checkReply(text, manual) {
+    const sections = manual.map((m) => ({ id: m.id, title: m.title, words: words(m.title + ' ' + m.text) }));
+    const found = [];
+    const parts = text.replace(/\n+/g, '\n').split('\n').flatMap((line) => line.split(/(?<=[.!?])\s+/)).map((x) => x.replace(/^[-*\d.)\s]+/, '').trim()).filter(Boolean);
+    for (const sentence of parts) {
+      if (SKIP.test(sentence) || /\?$/.test(sentence) || sentence.split(/\s+/).length < 4) continue;
+      const need = words(sentence);
+      if (!need.size) continue;
+      let best = { id: '', title: '', share: 0 };
+      for (const sec of sections) {
+        let hit = 0;
+        for (const w of need) if (sec.words.has(w)) hit += 1;
+        const share = hit / need.size;
+        if (share > best.share) best = { id: sec.id, title: sec.title, share };
+      }
+      const level = best.share >= 0.6 ? 'ok' : best.share >= 0.4 ? 'partly' : 'no';
+      found.push({ sentence, level, id: best.id, title: best.title, share: best.share, promise: PROMISE.test(sentence) });
+    }
+    return found;
+  }
+  const levelText = { ok: 'In the manual', partly: 'Partly in the manual', no: 'Not in the manual' };
+
+  const view = { tickets: [], filter: 'todo', query: '', current: null, engine: false, seen: null, manual: null };
   let refreshTimer = null;
-  let draft = { id: null, text: '', edited: false, undo: null, note: '', pending: null, notice: '' };   // what is typed in the reply box survives a refresh
+  let draft = { id: null, text: '', edited: false, undo: null, note: '', notice: '' };   // what is typed in the reply box survives a refresh
 
   function el(tag, props = {}, ...children) {
     const node = document.createElement(tag);
@@ -169,7 +201,7 @@
     };
     return el('div', { class: 'redraft' },
       el('button', { type: 'button', class: 'btn', disabled: ticket.checking, text: 'Check again', onclick: run }),
-      el('p', { class: 'hint', text: 'Sends the whole conversation to SupportGuard again, with its current manual, synonyms and code. To change the wording of the reply, use Re-draft above the reply box.' }));
+      el('p', { class: 'hint', text: 'Sends the whole conversation to SupportGuard again, with its current manual, synonyms and code. To change the wording of the reply, use the draft buttons above the reply box.' }));
   }
 
   function casePanel(ticket) {
@@ -223,26 +255,19 @@
   function drawTicket(ticket) {
     const c = ticket.case || {};
     const solved = ticket.state.code === 'SOLVED';
-    if (draft.id !== ticket.id) draft = { id: ticket.id, text: '', edited: false, undo: null, note: '', pending: null, notice: '' };
+    if (draft.id !== ticket.id) draft = { id: ticket.id, text: '', edited: false, undo: null, note: '', notice: '' };
     // Until you type something yourself, the box shows SupportGuard's suggestion (it may arrive after the ticket opens).
     if (!draft.edited) draft.text = ticket.state.code === 'PENDING' || solved ? '' : (c.suggested_reply || '');
-    if (draft.pending && !ticket.checking) {           // a re-draft you asked for has come back: it replaces the box (Undo keeps your text)
-      const fresh = (c.drafts && c.drafts[0] && c.drafts[0].text) || '';
-      const old = draft.pending.before;
-      draft.pending = null;
-      if (fresh && fresh.trim() !== old.trim()) { draft.undo = old.trim() ? old : null; draft.text = fresh; draft.edited = true; draft.notice = `New draft: ${modelText(c.model, ticket)}`; }
-      else draft.notice = `The draft did not change. ${modelText(c.model, ticket)}`;
-    }
     view.seen = ticket.updated_at;
     const reply = el('textarea', { id: 'reply', 'aria-label': 'Reply the customer will see' });
     reply.value = draft.text;
     // draft.undo is what the box held before a draft, a quick reply or a re-draft replaced it, so that is never lost
-    const undo = el('button', { type: 'button', class: 'linkish', hidden: draft.undo === null, text: 'Undo', onclick: () => { reply.value = draft.undo; draft.text = draft.undo; draft.edited = true; draft.undo = null; undo.hidden = true; mark(); } });
+    const undo = el('button', { type: 'button', class: 'linkish', hidden: draft.undo === null, text: 'Undo', onclick: () => { reply.value = draft.undo; draft.text = draft.undo; draft.edited = true; draft.undo = null; undo.hidden = true; mark(); runCheck(); } });
     const chips = [];
     const mark = () => chips.forEach(({ node, text }) => node.setAttribute('aria-pressed', String(reply.value.trim() === text.trim())));
     const put = (text) => {
       if (reply.value.trim() && reply.value.trim() !== text.trim()) { draft.undo = reply.value; undo.hidden = false; } else { draft.undo = null; undo.hidden = true; }
-      reply.value = text; draft.text = text; draft.edited = true; mark(); reply.focus();
+      reply.value = text; draft.text = text; draft.edited = true; mark(); reply.focus(); runCheck();
     };
     const chip = (label, text) => {
       const node = el('button', { type: 'button', class: 'chip', title: text, onclick: () => put(text) }, label);
@@ -252,35 +277,67 @@
     reply.addEventListener('input', () => { draft.text = reply.value; draft.edited = true; draft.undo = null; undo.hidden = true; mark(); });
     const drafts = c.drafts || [];
     const error = el('p', { class: 'warn', role: 'alert' });
-    const note = el('input', { type: 'text', class: 'note', maxlength: '300', placeholder: 'What should the model change? For example: instead of a screenshot, ask only for the time', 'aria-label': 'What the language model should change in the draft' });
+    const note = el('input', { type: 'text', class: 'note', maxlength: '300', placeholder: 'Optional request for the draft. For example: instead of a screenshot, ask only for the time', 'aria-label': 'What the draft should change' });
     note.value = draft.note;
     note.addEventListener('input', () => { draft.note = note.value; });
-    const redraft = async () => {
+    const status = el('p', { class: 'hint', role: 'status', text: draft.notice || 'The brief holds the whole conversation, the whole manual, the first check and the style. Paste any assistant\'s answer into the box below: it is checked against the manual.' });
+    const setStatus = (text, kind) => { draft.notice = text; status.textContent = text; status.className = kind || 'hint'; };
+    const copyBrief = el('button', { type: 'button', class: 'btn btn--primary', text: 'Copy brief for any AI', title: 'Copies the text to paste into Copilot, Gemini, Claude, GPT or another assistant' });
+    copyBrief.addEventListener('click', async () => {
       error.textContent = '';
-      draft.pending = { before: reply.value };
-      draft.notice = '';
       try {
-        const updated = await api(`/support/reports/${ticket.id}/retry`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ note: note.value }) });
-        await loadQueue();
-        drawTicket(updated);
-      } catch (problem) { draft.pending = null; error.textContent = problem.message; }
-    };
-    note.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !ticket.checking) { event.preventDefault(); redraft(); } });
+        const data = await api(`/support/reports/${ticket.id}/brief?note=${encodeURIComponent(note.value)}`);
+        try { await navigator.clipboard.writeText(data.text); setStatus(`Brief copied (${data.text.split(/\s+/).length} words). Paste it into the assistant, then paste its reply into the box below.`, 'ok'); }
+        catch { reply.value = data.text; draft.text = data.text; setStatus('Your browser blocked copying, so the brief is in the box below. Select it, copy it, then replace it with the reply.', 'warn'); }
+      } catch (problem) { error.textContent = problem.message; }
+    });
+    const drafting = el('button', { type: 'button', class: 'btn', text: 'Draft with local model', title: 'Sends the same brief to the model on this computer. Nothing leaves it.' });
+    drafting.addEventListener('click', async () => {
+      error.textContent = '';
+      drafting.disabled = true; drafting.textContent = 'Drafting...';
+      setStatus('The local model is writing. This can take a minute or more.', 'banner');
+      try {
+        const data = await api(`/support/reports/${ticket.id}/draft`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ note: note.value }) });
+        if (view.current === ticket.id) {
+          if (reply.value.trim() && reply.value.trim() !== data.text.trim()) { draft.undo = reply.value; undo.hidden = false; }
+          reply.value = data.text; draft.text = data.text; draft.edited = true; mark(); runCheck();
+          setStatus(data.note ? `Note from the model: ${data.note}` : 'New draft in the box (Undo brings your text back). Check it below before you send.', 'ok');
+        }
+      } catch (problem) { setStatus('', 'hint'); error.textContent = problem.message; }
+      drafting.disabled = false; drafting.textContent = 'Draft with local model';
+    });
+    note.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); drafting.click(); } });
     const tweak = (text) => el('button', { type: 'button', class: 'chip', onclick: () => {
       if (!note.value.toLowerCase().includes(text.toLowerCase())) note.value = note.value.trim() ? `${note.value.trim().replace(/[.;]+$/, '')}; ${text.toLowerCase()}` : text;
       draft.note = note.value; note.focus();
     } }, text);
-    const busy = ticket.checking;
-    const redraftRow = el('div', { class: 'redraft redraft--composer' },
+    const draftRow = el('div', { class: 'redraft redraft--composer' },
       note,
-      el('button', { type: 'button', class: 'btn btn--primary', disabled: busy, title: 'Ask the language model for a new draft, with your request if you wrote one', onclick: redraft }, busy ? 'Drafting...' : '\u21bb Re-draft with LLM'),
+      copyBrief, drafting,
       el('div', { class: 'chips redraft__tweaks' }, el('span', { class: 'chips__label', text: 'Requests' }), TWEAKS.map(tweak)),
-      el('p', { class: busy ? 'banner' : 'hint', role: 'status', text: busy ? 'Asking SupportGuard and the model for a new draft. A local model can take a minute or more; the box fills itself when it is done.' : (draft.notice || 'The box is replaced by the new draft (Undo brings your text back). The model only changes wording; its reply must still pass the grounding check.') }));
+      status);
+    const checkBox = el('div', { class: 'check', role: 'status', 'aria-live': 'polite' });
+    let checkTimer = null;
+    async function runCheck() {
+      clearTimeout(checkTimer);
+      const text = reply.value.trim();
+      if (!text) { checkBox.replaceChildren(); return; }
+      if (!view.manual) { try { view.manual = (await api('/support/manual')).sections; } catch { view.manual = []; } }
+      if (!view.manual.length) { checkBox.replaceChildren(el('p', { class: 'hint', text: 'The manual could not be loaded, so the reply cannot be checked.' })); return; }
+      const found = checkReply(reply.value, view.manual);
+      const weak = found.filter((f) => f.level !== 'ok' || f.promise);
+      checkBox.replaceChildren(
+        el('p', { class: weak.length ? 'banner' : 'hint', text: found.length ? `Check against the manual: ${found.length - found.filter((f) => f.level === 'no').length} of ${found.length} statements are found there${weak.length ? `; look at the ${weak.length} marked below.` : '.'} This is a word match, so you decide.` : 'Nothing to check yet: the reply has no statements, only greetings and questions.' }),
+        el('ul', { class: 'check__list' }, found.map((f) => el('li', { class: `check__item check__item--${f.level}` },
+          el('span', { class: 'check__tag', text: f.promise && f.level === 'ok' ? 'A promise: is it true?' : `${levelText[f.level]}${f.level !== 'no' ? ` (${f.id})` : ''}${f.promise ? ' · a promise' : ''}` }),
+          ' ', f.sentence, f.level !== 'no' && f.level === 'partly' ? el('span', { class: 'check__where', text: ` Closest: ${f.id} ${f.title}` }) : null))));
+    }
+    reply.addEventListener('input', () => { clearTimeout(checkTimer); checkTimer = setTimeout(runCheck, 400); });
     const send = (solve) => async () => {
       error.textContent = '';
       try {
         const updated = await api(`/support/reports/${ticket.id}/reply`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ text: reply.value, solve }) });
-        draft = { id: null, text: '', edited: false, undo: null, note: '', pending: null, notice: '' };
+        draft = { id: null, text: '', edited: false, undo: null, note: '', notice: '' };
         await loadQueue();
         drawTicket(updated);
       } catch (problem) { error.textContent = problem.message; }
@@ -290,7 +347,7 @@
       if (!armed) { armed = true; del.textContent = 'Click again to delete for good'; del.classList.add('armed'); setTimeout(() => { armed = false; del.textContent = 'Delete ticket'; del.classList.remove('armed'); }, 4000); return; }
       await api(`/support/reports/${ticket.id}`, { method: 'DELETE' });
       view.current = null;
-      draft = { id: null, text: '', edited: false, undo: null, note: '', pending: null, notice: '' };
+      draft = { id: null, text: '', edited: false, undo: null, note: '', notice: '' };
       $('ticket').replaceChildren(el('p', { class: 'empty', text: 'Ticket deleted.' }));
       await loadQueue();
     } });
@@ -303,19 +360,21 @@
         del),
       threadPanel(ticket),
       casePanel(ticket),
-      handoffPanel(ticket),
+      handoffPanel(ticket) || "",
       el('div', { class: 'panel composer' }, el('h2', { class: 'panel__title', text: solved ? 'Reply (this reopens the ticket)' : 'Reply to the customer' }),
         el('div', { class: 'panel__body' },
           drafts.length ? el('div', { class: 'chips' }, el('span', { class: 'chips__label', text: 'Drafts' }), drafts.map((d) => chip(d.label, d.text))) : null,
           el('div', { class: 'chips' }, el('span', { class: 'chips__label', text: 'Quick replies' }), QUICK.map((q) => chip(q.label, q.text)), undo),
-          redraftRow,
+          draftRow,
           reply,
-          el('p', { class: 'hint', text: 'The box starts with SupportGuard\'s first draft. Pick another draft or a quick reply, re-draft it, or write your own: nothing reaches the customer until you send it.' }),
+          checkBox,
+          el('p', { class: 'hint', text: 'The box starts with SupportGuard\'s first draft. Pick another draft or a quick reply, draft with an assistant, or write your own: nothing reaches the customer until you send it.' }),
           error,
           el('div', { class: 'actions' },
             el('button', { type: 'button', class: 'btn btn--primary', text: 'Send reply', onclick: send(false) }),
             el('button', { type: 'button', class: 'btn', text: 'Send reply and solve', onclick: send(true) })))));
     mark();
+    runCheck();
     // A ticket still being checked refreshes itself until the case file arrives.
     clearTimeout(refreshTimer);
     if (ticket.checking || (!ticket.checked && !ticket.send_error)) refreshTimer = setTimeout(() => { if (view.current === ticket.id) openTicket(ticket.id); }, 4000);

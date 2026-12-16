@@ -475,13 +475,13 @@ def get_profile(conn: sqlite3.Connection, user_id: int) -> dict:
 
 
 def real_user_count(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) FROM users WHERE provider != 'dev'").fetchone()[0]
+    return conn.execute("SELECT COUNT(*) FROM users WHERE provider NOT IN ('dev', 'demo')").fetchone()[0]
 
 
 def create_user(conn: sqlite3.Connection, provider: str, subject: str) -> int:
     """Make an account. The first real account also takes over the data saved before sign-in."""
     try:
-        first_real = provider != "dev" and real_user_count(conn) == 0
+        first_real = provider not in ("dev", "demo") and real_user_count(conn) == 0
         new_id = conn.execute("SELECT COALESCE(MAX(id), 1) + 1 FROM users").fetchone()[0]
         conn.execute("INSERT INTO users (id, provider, subject) VALUES (?, ?, ?)", (new_id, provider, subject))
         if first_real:
@@ -495,6 +495,41 @@ def create_user(conn: sqlite3.Connection, provider: str, subject: str) -> int:
         if existing is None:
             raise
         return existing
+
+
+def count_demo_users(conn: sqlite3.Connection) -> int:
+    """Visitors only: the invented customers (subject 'visitor:cN') are not counted."""
+    return conn.execute("SELECT COUNT(*) FROM users WHERE provider = 'demo' AND subject NOT LIKE '%:%'").fetchone()[0]
+
+
+def demo_family(conn: sqlite3.Connection, user_id: int) -> list:
+    """A demo visitor and the invented customers made for them: the people whose tickets their desk shows."""
+    row = conn.execute("SELECT subject FROM users WHERE id = ? AND provider = 'demo'", (user_id,)).fetchone()
+    if row is None:
+        return [user_id]
+    base = row["subject"].split(":")[0]
+    return [r["id"] for r in conn.execute(
+        "SELECT id FROM users WHERE provider = 'demo' AND (subject = ? OR subject LIKE ?)", (base, base + ":%"))]
+
+
+def old_demo_users(conn: sqlite3.Connection, hours: int) -> list:
+    """Visitors older than `hours`, with the invented customers made for them."""
+    visitors = conn.execute(
+        "SELECT subject FROM users WHERE provider = 'demo' AND subject NOT LIKE '%:%' AND created_at < datetime('now', ?)",
+        (f"-{int(hours)} hours",)).fetchall()
+    ids = []
+    for row in visitors:
+        ids += [r["id"] for r in conn.execute(
+            "SELECT id FROM users WHERE provider = 'demo' AND (subject = ? OR subject LIKE ?)", (row["subject"], row["subject"] + ":%"))]
+    return ids
+
+
+def delete_old_demo_users(conn: sqlite3.Connection, hours: int) -> int:
+    """Remove demo accounts (and their invented data) that are older than `hours`. Returns how many visitors."""
+    old = old_demo_users(conn, hours)
+    for user_id in old:
+        delete_user(conn, user_id)
+    return len(old)
 
 
 def delete_user(conn: sqlite3.Connection, user_id: int) -> dict:
@@ -548,6 +583,17 @@ def list_reports(conn: sqlite3.Connection, user_id: Optional[int] = None) -> lis
     else:
         rows = conn.execute("SELECT * FROM reports WHERE user_id = ? ORDER BY id DESC", (user_id,)).fetchall()
     return [dict(row) for row in rows]
+
+
+def list_reports_of(conn: sqlite3.Connection, user_ids: list) -> list:
+    marks = ",".join("?" * len(user_ids))
+    return [dict(r) for r in conn.execute(f"SELECT * FROM reports WHERE user_id IN ({marks}) ORDER BY id DESC", user_ids)]
+
+
+def get_report_of(conn: sqlite3.Connection, report_id: int, user_ids: list) -> Optional[dict]:
+    marks = ",".join("?" * len(user_ids))
+    row = conn.execute(f"SELECT * FROM reports WHERE id = ? AND user_id IN ({marks})", [report_id, *user_ids]).fetchone()
+    return _report_row(row)
 
 
 def save_report_triage(conn: sqlite3.Connection, report_id: int, ticket_id: Optional[str], case_json: str) -> None:

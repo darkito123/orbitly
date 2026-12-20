@@ -5,11 +5,12 @@ Kept free of web libraries so it can be tested with plain Python.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 
 from .rotation import (
     EXCEPTION_KINDS,
+    ShiftTemplate,
     LEAVE_REASONS,
     UTC,
     DayException,
@@ -158,4 +159,74 @@ def describe_next(shift: Optional[Shift], in_progress: bool, now: datetime) -> d
         "in_progress": False,
         "starts_in_minutes": minutes_to,
         "summary": f"{kind_name} shift starts {when} (in {' '.join(parts)})",
+    }
+
+
+# --- a person's own rotation ---------------------------------------------------
+
+WEEK_KINDS = ("normal", "night", "off")
+MAX_WEEKS = 12
+
+
+def rotation_from_payload(payload: dict, base: Rotation) -> Rotation:
+    """Check a request that sets your own rotation and build it. The time zone stays the one of `base`.
+
+    Raises ValueError with a plain-words message when something is wrong.
+    """
+    pattern = payload.get("week_pattern")
+    if not isinstance(pattern, list) or not pattern:
+        raise ValueError("week_pattern needs at least one week")
+    if len(pattern) > MAX_WEEKS:
+        raise ValueError(f"a rotation can have at most {MAX_WEEKS} weeks")
+    for kind in pattern:
+        if kind not in WEEK_KINDS:
+            raise ValueError(f"each week must be one of: {', '.join(WEEK_KINDS)}")
+    if all(kind == "off" for kind in pattern):
+        raise ValueError("at least one week must have shifts")
+
+    raw_anchor = payload.get("anchor_monday")
+    try:
+        anchor = date.fromisoformat(raw_anchor)
+    except (TypeError, ValueError):
+        raise ValueError("anchor_monday must look like 2026-12-07") from None
+    if anchor.weekday() != 0:
+        raise ValueError("week 1 must start on a Monday")
+
+    workdays = payload.get("workdays")
+    if (not isinstance(workdays, list) or not workdays
+            or any(not isinstance(d, int) or isinstance(d, bool) or d < 0 or d > 6 for d in workdays)):
+        raise ValueError("workdays must be a list of days, 0 (Monday) to 6 (Sunday)")
+
+    templates = {}
+    given = payload.get("templates")
+    if not isinstance(given, dict):
+        raise ValueError("templates needs the times of the normal and the night shift")
+    for name in ("normal", "night"):
+        entry = given.get(name)
+        if not isinstance(entry, dict):
+            raise ValueError(f"the {name} shift needs a start and an end time")
+        start, end = parse_hhmm(entry.get("start")), parse_hhmm(entry.get("end"))
+        if start == end:
+            raise ValueError(f"the {name} shift cannot start and end at the same time")
+        templates[name] = ShiftTemplate(name, start, end)
+
+    return Rotation(
+        anchor_monday=anchor,
+        week_pattern=tuple(pattern),
+        templates=templates,
+        workdays=tuple(sorted(set(workdays))),
+        timezone=base.timezone,
+    )
+
+
+def rotation_to_dict(rotation: Rotation) -> dict:
+    return {
+        "anchor_monday": rotation.anchor_monday.isoformat(),
+        "week_pattern": list(rotation.week_pattern),
+        "workdays": list(rotation.workdays),
+        "timezone": rotation.timezone,
+        "templates": {
+            name: {"start": t.start.strftime("%H:%M"), "end": t.end.strftime("%H:%M")}
+            for name, t in rotation.templates.items()
+        },
     }

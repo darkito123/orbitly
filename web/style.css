@@ -542,3 +542,71 @@ textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var
 .shot img { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
 .shot__x { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer; background: #222; color: #fff; line-height: 1; }
 .shot__add { text-decoration: none; border: 1px dashed currentColor; border-radius: 10px; }
+
+
+/* ---- 20 Dec 2026: clearer week list ---- */
+/* Days that are over shrink to one line, so today and the days ahead are what you see first. */
+.day--past { opacity: 0.7; min-height: 0; padding-top: 8px; padding-bottom: 8px; }
+.day--past .bar,
+.day--past .day__line--event { display: none; }
+.day--past .day__body { gap: 0; }
+/* Today carries a word, not only a dot and a border. */
+.day__today {
+  margin-top: 4px; align-self: flex-start; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.02em;
+  padding: 1px 8px; border-radius: 999px; background: var(--ink); color: var(--bg);
+}
+/* A small arrow says the row opens something. */
+.day { position: relative; padding-right: 34px; }
+.day::after {
+  content: ""; position: absolute; right: 14px; top: 50%; width: 8px; height: 8px;
+  border-top: 2px solid var(--muted); border-right: 2px solid var(--muted);
+  transform: translateY(-50%) rotate(45deg); opacity: 0.7; pointer-events: none;
+}
+/* Links at the bottom sit side by side instead of floating one under the other. */
+.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; }
+.foot .link { display: inline-block !important; margin-top: 0 !important; }
+.foot .note { flex-basis: 100%; }
+
+/* ---- 20 Dec 2026: the ring is time, the rotation is a labelled row ---- */
+.lane { fill: none; stroke: var(--line); stroke-width: 14; opacity: 0.55; }
+.prog { fill: none; stroke-width: 14; stroke-linecap: round; transition: stroke-dasharray 0.6s ease; }
+.prog--normal { stroke: var(--sun); }
+.prog--night { stroke: var(--moon); }
+.prog--custom { stroke: var(--custom); }
+.prog--none { stroke: var(--line); }
+.cycle { display: grid; justify-items: center; gap: 8px; }
+.cycle__row { display: inline-flex; gap: 6px; }
+.cycle__pill {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 0.8rem;
+  font-weight: 600; font-variant-numeric: tabular-nums; border: 1.5px solid transparent;
+  color: var(--ink); opacity: 0.55;
+}
+.cycle__pill--normal { background: color-mix(in srgb, var(--sun) 35%, transparent); }
+.cycle__pill--night { background: color-mix(in srgb, var(--moon) 35%, transparent); }
+.cycle__pill--here { opacity: 1; border-color: var(--ink); }
+
+/* ---- 20 Dec 2026: the schedule editor ---- */
+.cycle__edit { min-height: 32px; font-size: 0.9rem; color: var(--muted); }
+.weeks { display: grid; gap: 8px; margin-bottom: 10px; }
+.weeks__row { display: grid; grid-template-columns: 4.6rem 1fr 44px; gap: 8px; align-items: center; }
+.weeks__n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.daypicks { display: flex; flex-wrap: wrap; gap: 8px; }
+.daypick { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.daypick input { margin: 0; }
+.cycle__pill--off { background: transparent; border: 1.5px dashed var(--line); }
+.cycle__pill--off.cycle__pill--here { border-style: solid; border-color: var(--ink); }
+
+.ghost:disabled { opacity: 0.45; cursor: default; }
+
+.today[hidden] { display: none; }
+
+.ghost.week__now:disabled { opacity: 1; background: none; border-color: transparent; box-shadow: none; color: var(--muted); cursor: default; }
+
+/* ---- phones: heading on its own row, navigation below it across the full width ---- */
+.week__title { white-space: nowrap; }
+.week__nav .ghost:not(.icon) { white-space: nowrap; }
+@media (max-width: 560px) {
+  .week__bar { flex-wrap: wrap; row-gap: 10px; }
+  .week__nav { width: 100%; }
+  .week__nav .ghost:not(.icon) { flex: 1; }
+}

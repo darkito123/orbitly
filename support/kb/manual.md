@@ -2,11 +2,11 @@
 
 Orbitly shows your shifts, your meetings and your own plans in one timeline, so you always know where you need to be. This manual answers the questions people ask and the problems they run into. It describes only what the app does today, and says plainly what it does not do.
 
-## KB-101 — How do I see my next shift?
+## KB-101 — How do I see my next shift? Where do I look?
 
 <!-- group: Your shifts | source: app -->
 
-Open Orbitly. The Next screen shows your next shift with a countdown, for example "Next shift in 11 h 44 min". If a shift is happening right now, it shows that one first. The week below lists every day with its shift, meetings and plans. Press Today to jump back to the current day.
+If you cannot tell when your next shift is, open Orbitly. The Next screen shows your next shift with a countdown, for example "Next shift in 11 h 44 min". If a shift is happening right now, it shows that one first. The week below lists every day with its shift, meetings and plans. Press Today to jump back to the current day.
 
 ## KB-102 — Will Orbitly remind me before my shift?
 
@@ -24,13 +24,13 @@ A shift is always listed on the day it starts. A night shift that starts at 22:3
 
 <!-- group: Your shifts | source: app -->
 
-Orbitly builds shifts from one rotation, a repeating cycle of weeks with fixed shift times. That rotation is set by the person who runs Orbitly and is the same for every account for now. You cannot edit it in the app yet. If a single day differs, change that day. If your whole pattern differs, report a problem. A rotation for each person is not built yet.
+Orbitly builds your shifts from your schedule: a repeating cycle of weeks, the days you work and the shift times. Until you change it you have the standard cycle. To set your own, press Edit schedule under the week circles on the Next screen. Choose Normal, Night or Off for each week, the Monday that week 1 started on, your working days and the shift times, then press Save schedule. If your pattern is different, for example four days on and three off, choose four working days. A cycle can have up to 12 weeks. The change applies to all your weeks, past ones too, and your leave, swaps, meetings and plans stay. You can go back to the standard cycle from the same screen. If only a single day differs, change that day instead. The time zone is always Amsterdam.
 
 ## KB-105 — My employer changed one shift. How do I record it?
 
 <!-- group: Your shifts | source: app -->
 
-If you swapped a shift with a colleague, tap the day. Choose Swap shift to change that day's shift, Extra shift to add one, Cancel shift to remove it, or Leave for vacation, sick, a public holiday or another reason. Every change shows Undo right after you make it. Your rotation itself never changes, so the following weeks stay as they were.
+If you swapped a shift with a colleague, tap the day. Choose Swap shift to change that day's shift, Extra shift to add one, Cancel shift to remove it, or Leave for vacation, sick, a public holiday or another reason. Every change shows Undo right after you make it. A swap only changes that day, so the following weeks stay as they were.
 
 ## KB-106 — Can I mark a public holiday or an office day?
 
@@ -42,7 +42,7 @@ Yes. Tap the day and choose Label. A label only marks the day, for example "Offi
 
 <!-- group: Your shifts | source: app -->
 
-Orbitly shows every time in Amsterdam time, whatever time zone your phone is in. If you are in another time zone, the times in Orbitly will differ from your phone clock by the same number of hours. The times themselves are not wrong. Orbitly cannot show another time zone today.
+Orbitly shows every time in Amsterdam time, whatever time zone your phone is in. If you are in another time zone, the times in Orbitly will differ from your phone clock by the same number of hours. The times themselves are not wrong. This is the same in any country or city, for example Japan, Tokyo, Spain, Barcelona or Thailand, so a shift can look one or more hours later or earlier than on your watch. Orbitly cannot show another time zone today, not even after you land somewhere new.
 
 ## KB-108 — What happens when the clocks change?
 
@@ -110,11 +110,11 @@ Open Your data and press Connect Outlook. You sign in at Microsoft and allow Orb
 
 Work and school Microsoft accounts often show "Admin approval required". The organization has decided that people cannot allow apps from unverified publishers by themselves. Orbitly cannot get around this, and only an administrator of that organization can approve it. Press Back to the app without granting permission, or connect a personal Microsoft account.
 
-## KB-403 — Why do my Outlook meetings have no title?
+## KB-403 — Why do my Outlook meetings have no title or name?
 
 <!-- group: Outlook | source: app -->
 
-On purpose. Orbitly shows every Outlook meeting as "Outlook meeting" with its time, and never reads the real title, the people or the place. This keeps private and work information out of Orbitly. If you want to recognise a meeting, add your own meeting with your own title next to it.
+On purpose. If a meeting only says "Outlook meeting" instead of the name of the call, this is why: Orbitly shows every Outlook meeting as "Outlook meeting" with its time, and never reads the real title, the people or the place. This keeps private and work information out of Orbitly. If you want to recognise a meeting, add your own meeting with your own title next to it.
 
 ## KB-404 — An Outlook meeting is missing
 
@@ -122,11 +122,11 @@ On purpose. Orbitly shows every Outlook meeting as "Outlook meeting" with its ti
 
 Orbitly skips all-day events, cancelled meetings and meetings marked as Free. It reads from 1 day ago to 60 days ahead. It updates when you open the app, at most every 5 minutes, so press Update now in Your data after a change. A meeting that crosses midnight is cut at 23:59 on its first day.
 
-## KB-405 — I cannot edit or delete an Outlook meeting
+## KB-405 — I cannot edit or delete an Outlook meeting and nothing changes
 
 <!-- group: Outlook | source: app -->
 
-Outlook meetings are read-only in Orbitly. Orbitly explains that the meeting comes from Outlook. Change it in Outlook, then refresh Orbitly with Update now. Your own meetings and life items can be changed as usual.
+Outlook meetings are read-only in Orbitly, so trying to edit or delete one that came from Outlook changes nothing. Orbitly only explains that the meeting comes from Outlook. Change it in Outlook, then refresh Orbitly with Update now. Your own meetings and life items can be changed as usual.
 
 ## KB-406 — Orbitly says the Outlook connection needs to be renewed
 
@@ -240,7 +240,7 @@ No. Every account sees only its own data, and Orbitly has no sharing, no team vi
 
 <!-- group: About Orbitly | source: app -->
 
-No. Orbitly is a web app that opens in a browser. There is no app in an app store. Other languages are not supported either: the app is in English only.
+No. Orbitly is a web app that opens in a browser. There is no app in an app store, so you will not find it in the Play Store or the App Store. Other languages are not supported either: the app is in English only, with no German, Italian or Dutch version.
 
 ## KB-703 — Does Orbitly cost anything? Are there plans?
 

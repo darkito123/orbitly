@@ -28,12 +28,14 @@ from .events import (
     series_from_payload,
 )
 from .export import to_csv
-from .rotation import UTC, build_timeline, next_shift
+from .rotation import UTC, Rotation, build_timeline, next_shift
 from .service import (
     describe_next,
     exception_from_payload,
     exception_to_dict,
     marker_to_dict,
+    rotation_from_payload,
+    rotation_to_dict,
     shift_to_dict,
 )
 
@@ -49,6 +51,17 @@ MAX_RANGE_DAYS = 366
 
 def _now() -> datetime:
     return datetime.now(ROTATION.tz)
+
+
+def _rotation_for(conn, user: int) -> Rotation:
+    """The rotation this person saved, or the default one when they never changed it."""
+    saved = db.get_user_rotation(conn, user)
+    if saved is None:
+        return ROTATION
+    try:
+        return rotation_from_payload(saved, ROTATION)
+    except ValueError:
+        return ROTATION
 
 
 # --- who is asking ---------------------------------------------------------------
@@ -751,17 +764,49 @@ def health() -> dict:
 
 @app.get("/rotation")
 def get_rotation(user: int = Depends(current_user)) -> dict:
-    """The rotation that is in use (Joseph's, for now)."""
-    return {
-        "anchor_monday": ROTATION.anchor_monday.isoformat(),
-        "week_pattern": list(ROTATION.week_pattern),
-        "workdays": list(ROTATION.workdays),
-        "timezone": ROTATION.timezone,
-        "templates": {
-            name: {"start": t.start.strftime("%H:%M"), "end": t.end.strftime("%H:%M")}
-            for name, t in ROTATION.templates.items()
-        },
-    }
+    """The rotation that is in use for you: the one you saved, or the default."""
+    conn = db.connect()
+    try:
+        return {**rotation_to_dict(_rotation_for(conn, user)), "is_default": db.get_user_rotation(conn, user) is None}
+    finally:
+        conn.close()
+
+
+@app.put("/rotation")
+def set_rotation(
+    payload: dict = Body(
+        ...,
+        examples=[{
+            "anchor_monday": "2026-12-07",
+            "week_pattern": ["night", "normal", "normal", "normal", "normal", "normal", "normal"],
+            "workdays": [0, 1, 2, 3, 4],
+            "templates": {"normal": {"start": "08:00", "end": "16:30"}, "night": {"start": "22:30", "end": "07:00"}},
+        }],
+    ),
+    user: int = Depends(current_user),
+) -> dict:
+    """Save your own rotation. Your day changes, meetings and life items are not touched."""
+    try:
+        rotation = rotation_from_payload(payload, ROTATION)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    conn = db.connect()
+    try:
+        db.set_user_rotation(conn, user, rotation_to_dict(rotation))
+    finally:
+        conn.close()
+    return {**rotation_to_dict(rotation), "is_default": False}
+
+
+@app.delete("/rotation")
+def reset_rotation(user: int = Depends(current_user)) -> dict:
+    """Go back to the default rotation."""
+    conn = db.connect()
+    try:
+        db.reset_user_rotation(conn, user)
+    finally:
+        conn.close()
+    return {**rotation_to_dict(ROTATION), "is_default": True}
 
 
 @app.get("/next")
@@ -778,9 +823,10 @@ def get_next(
     conn = db.connect()
     try:
         exceptions = db.list_exceptions(conn, user)
+        rotation = _rotation_for(conn, user)
     finally:
         conn.close()
-    shift, in_progress = next_shift(ROTATION, exceptions, moment)
+    shift, in_progress = next_shift(rotation, exceptions, moment)
     return describe_next(shift, in_progress, moment.astimezone(ROTATION.tz))
 
 
@@ -800,9 +846,10 @@ def get_shifts(
     conn = db.connect()
     try:
         exceptions = db.list_exceptions(conn, user, start=first, end=last)
+        rotation = _rotation_for(conn, user)
     finally:
         conn.close()
-    timeline = build_timeline(ROTATION, exceptions, first, last)
+    timeline = build_timeline(rotation, exceptions, first, last)
     return {
         "start": first.isoformat(),
         "end": last.isoformat(),
@@ -837,12 +884,12 @@ def create_exception(
     user: int = Depends(current_user),
 ) -> dict:
     """Add a change to one day. kind: leave, label, cancel, extra or swap."""
-    try:
-        exc = exception_from_payload(payload, ROTATION)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
     conn = db.connect()
     try:
+        try:
+            exc = exception_from_payload(payload, _rotation_for(conn, user))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
         saved = db.add_exception(conn, exc, user)
     finally:
         conn.close()
@@ -852,12 +899,12 @@ def create_exception(
 @app.put("/exceptions/{exception_id}")
 def edit_exception(exception_id: int, payload: dict = Body(...), user: int = Depends(current_user)) -> dict:
     """Change a day change you made earlier."""
-    try:
-        exc = exception_from_payload(payload, ROTATION)
-    except ValueError as error:
-        raise HTTPException(422, str(error)) from error
     conn = db.connect()
     try:
+        try:
+            exc = exception_from_payload(payload, _rotation_for(conn, user))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
         if not db.update_exception(conn, exception_id, exc, user):
             raise HTTPException(404, "no such change")
     finally:
@@ -890,7 +937,7 @@ def _timeline_with_neighbours(conn, user: int, first: date, last: date):
     """Shifts for a range plus the day before, so a night shift that began yesterday still counts."""
     before = first - timedelta(days=1)
     exceptions = db.list_exceptions(conn, user, start=before, end=last)
-    return build_timeline(ROTATION, exceptions, before, last)
+    return build_timeline(_rotation_for(conn, user), exceptions, before, last)
 
 
 def _load_events(conn, user: int, first: date, last: date) -> list:
@@ -1068,6 +1115,7 @@ def export_json(user: int = Depends(current_user)) -> Response:
     conn = db.connect()
     try:
         exceptions = db.list_exceptions(conn, user)
+        rotation_export = {**rotation_to_dict(_rotation_for(conn, user)), "is_default": db.get_user_rotation(conn, user) is None}
         events = db.list_events(conn, user)
         series_list = db.list_series(conn, user)
         skips = db.list_skips(conn, [s.id for s in series_list])
@@ -1076,7 +1124,7 @@ def export_json(user: int = Depends(current_user)) -> Response:
         conn.close()
     body = {
         "exported_at": _now().isoformat(),
-        "rotation": get_rotation(user),
+        "rotation": rotation_export,
         "day_changes": [exception_to_dict(e) for e in exceptions],
         "events": [event_to_dict(e) for e in events],
         "reports": [
@@ -1123,9 +1171,10 @@ def export_csv(
     try:
         exceptions = db.list_exceptions(conn, user, start=first, end=last)
         events = _load_events(conn, user, first, last)
+        rotation = _rotation_for(conn, user)
     finally:
         conn.close()
-    timeline = build_timeline(ROTATION, exceptions, first, last)
+    timeline = build_timeline(rotation, exceptions, first, last)
     return Response(
         to_csv(timeline.shifts, timeline.markers, events),
         media_type="text/csv",

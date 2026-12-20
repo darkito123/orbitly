@@ -7,6 +7,7 @@ reshaping the data. For now everything belongs to user 1 (Joseph).
 from __future__ import annotations
 
 import os
+import json
 import sqlite3
 from datetime import date, datetime, time
 from typing import Optional
@@ -60,6 +61,12 @@ CREATE TABLE IF NOT EXISTS event_series (
     needs_office INTEGER NOT NULL DEFAULT 0,
     optional     INTEGER NOT NULL DEFAULT 0,
     created_at   TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rotations (
+    user_id    INTEGER PRIMARY KEY,
+    config     TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -536,6 +543,7 @@ def delete_user(conn: sqlite3.Connection, user_id: int) -> dict:
     """Delete the account and everything in it."""
     removed = delete_all_user_data(conn, user_id)
     conn.execute("DELETE FROM outlook_links WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM rotations WHERE user_id = ?", (user_id,))
     conn.execute("DELETE FROM report_attachments WHERE report_id IN (SELECT id FROM reports WHERE user_id = ?)", (user_id,))
     conn.execute("DELETE FROM report_messages WHERE report_id IN (SELECT id FROM reports WHERE user_id = ?)", (user_id,))
     conn.execute("DELETE FROM reports WHERE user_id = ?", (user_id,))
@@ -755,3 +763,26 @@ def replace_outlook_events(conn: sqlite3.Connection, user_id: int, events: list,
 def event_source(conn: sqlite3.Connection, event_id: int, user_id: int) -> Optional[str]:
     row = conn.execute("SELECT source FROM events WHERE id = ? AND user_id = ?", (event_id, user_id)).fetchone()
     return row["source"] if row else None
+
+
+# --- a person's own rotation (none saved = the default one) ---------------------
+
+
+def get_user_rotation(conn: sqlite3.Connection, user_id: int) -> Optional[dict]:
+    row = conn.execute("SELECT config FROM rotations WHERE user_id = ?", (user_id,)).fetchone()
+    return json.loads(row["config"]) if row else None
+
+
+def set_user_rotation(conn: sqlite3.Connection, user_id: int, config: dict) -> None:
+    conn.execute(
+        "INSERT INTO rotations (user_id, config, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) "
+        "ON CONFLICT(user_id) DO UPDATE SET config = excluded.config, updated_at = CURRENT_TIMESTAMP",
+        (user_id, json.dumps(config)),
+    )
+    conn.commit()
+
+
+def reset_user_rotation(conn: sqlite3.Connection, user_id: int) -> bool:
+    removed = conn.execute("DELETE FROM rotations WHERE user_id = ?", (user_id,)).rowcount
+    conn.commit()
+    return bool(removed)

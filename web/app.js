@@ -6,7 +6,8 @@
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const LEAVE_LABELS = { vacation: 'Vacation', sick: 'Sick', public_holiday: 'Public holiday (off)', other: 'Other' };
-  const KIND_NAMES = { normal: 'Normal', night: 'Night', custom: 'Custom' };
+  const KIND_NAMES = { normal: 'Normal', night: 'Night', custom: 'Custom', off: 'Off' };
+  const WEEK_CHOICES = [['normal', 'Normal shifts'], ['night', 'Night shifts'], ['off', 'Off, no shifts']];
 
   const state = {
     rotation: null,
@@ -152,27 +153,33 @@
     return { x: RING.c + RING.r * Math.cos(angle), y: RING.c + RING.r * Math.sin(angle) };
   };
 
+  // The ring is about time, so it matches the number in the middle: before a shift it fills as the shift gets
+  // closer (empty at 24 h away, full when it starts); during a shift it fills as the shift runs.
+  const RING_HORIZON_MS = 24 * 3600 * 1000;
+
+  function ringFraction() {
+    const shift = state.next && state.next.shift;
+    if (!shift) return 0;
+    const start = new Date(shift.start).getTime();
+    const end = new Date(shift.end).getTime();
+    const now = Date.now();
+    if (now >= start && now < end) return (now - start) / (end - start);
+    return 1 - Math.min(1, Math.max(0, (start - now) / RING_HORIZON_MS));
+  }
+
   function buildRing() {
     const svg = $('ring-svg');
     svg.replaceChildren();
-    const { n, weekIndex } = cycleInfo();
-    const gap = 0.006;
     svg.append(svgEl('circle', { class: 'track', cx: RING.c, cy: RING.c, r: RING.r + 22 }));
-    state.rotation.week_pattern.forEach((kind, i) => {
-      const a = pointAt(i / n + gap);
-      const b = pointAt((i + 1) / n - gap);
-      const large = 1 / n - 2 * gap > 0.5 ? 1 : 0;
-      const d = `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} A ${RING.r} ${RING.r} 0 ${large} 1 ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
-      const cls = `seg seg--${kind === 'night' ? 'night' : 'normal'}${i === weekIndex ? ' seg--here' : ''}`;
-      const path = svgEl('path', { class: cls, d });
-      const title = svgEl('title', {});
-      title.textContent = `Week ${i + 1} of ${n}: ${kind}`;
-      path.append(title);
-      svg.append(path);
-    });
+    svg.append(svgEl('circle', { class: 'lane', cx: RING.c, cy: RING.c, r: RING.r }));
+    svg.append(svgEl('circle', {
+      class: 'prog', id: 'prog', cx: RING.c, cy: RING.c, r: RING.r, pathLength: 1,
+      'stroke-dasharray': '0 1', transform: `rotate(-90 ${RING.c} ${RING.c})`,
+    }));
     svg.append(svgEl('circle', { class: 'planet-halo', id: 'halo', r: 17, cx: RING.c, cy: RING.r }));
     svg.append(svgEl('circle', { class: 'planet', id: 'planet', r: 9, cx: RING.c, cy: RING.r }));
     state.ringBuilt = true;
+    updateRing(ringFraction());
   }
 
   function placePlanet(fraction) {
@@ -183,28 +190,50 @@
     }
   }
 
+  function updateRing(fraction) {
+    const prog = $('prog');
+    if (!prog) return;
+    const f = Math.min(1, Math.max(0, fraction));
+    prog.setAttribute('stroke-dasharray', `${f.toFixed(4)} ${(1 - f).toFixed(4)}`);
+    const kind = state.next && state.next.shift ? state.next.shift.kind : 'none';
+    prog.setAttribute('class', `prog prog--${kind}`);
+    placePlanet(f);
+  }
+
   function movePlanet() {
-    const target = cycleInfo().fraction;
+    const target = ringFraction();
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (state.animated || reduce) { placePlanet(target); state.animated = true; return; }
+    if (state.animated || reduce) { updateRing(target); state.animated = true; return; }
     state.animated = true;
-    const from = target - 0.07;
     const start = performance.now();
-    const duration = 1300;
+    const duration = 1100;
     const step = (now) => {
       const t = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      placePlanet(from + (target - from) * eased);
+      updateRing(target * (1 - Math.pow(1 - t, 3)));
       if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   }
 
+  // The 7-week rotation as a row of labelled weeks, with this week marked.
+  function renderCycle() {
+    const info = cycleInfo();
+    const box = $('cycle');
+    box.replaceChildren(
+      el('span', { class: 'cycle__label', text: `Current week: ${info.weekIndex + 1} of ${info.n}` }),
+      el('span', { class: 'cycle__row', role: 'img', 'aria-label': `Your schedule repeats every ${info.n} weeks. This is week ${info.weekIndex + 1}.` },
+        ...state.rotation.week_pattern.map((kind, i) => el('span', {
+          class: `cycle__pill cycle__pill--${kind === 'night' ? 'night' : kind === 'off' ? 'off' : 'normal'}${i === info.weekIndex ? ' cycle__pill--here' : ''}`,
+          title: `Week ${i + 1}: ${kind}`, text: String(i + 1),
+        }))),
+      el('button', { type: 'button', class: 'link cycle__edit', text: 'Edit schedule', onclick: openSchedule }),
+    );
+  }
+
   // ---------- the hero: next shift ----------
 
   function renderHero() {
-    const info = cycleInfo();
-    $('cycle').textContent = `Week ${info.weekIndex + 1} of ${info.n}, ${info.kind} week`;
+    renderCycle();
     const data = state.next;
     if (!data) return;
     const shift = data.shift;
@@ -257,6 +286,10 @@
   function renderToday() {
     const list = $('today-list');
     list.replaceChildren();
+    // Nothing planned today: the week list below already says "Free", so the card stays out of the way.
+    const section = document.querySelector('.today');
+    section.hidden = !state.todayMarkers.length && !state.todayEvents.length;
+    if (section.hidden) return;
     if (state.todayMarkers.length) {
       list.append(el('li', { class: 'today__item' },
         el('div', { class: 'today__line' }, state.todayMarkers.map((m) => el('span', { class: 'badge badge--office', text: describeMarker(m) })))));
@@ -317,6 +350,13 @@
     return el('div', { class: 'bar', 'aria-hidden': 'true' }, seg);
   }
 
+  // ISO week number of the week that starts on the given Monday.
+  function isoWeek(monday) {
+    const thursday = ymdMs(monday) + 3 * 86400000;
+    const year = new Date(thursday).getUTCFullYear();
+    return Math.floor((thursday - Date.UTC(year, 0, 1)) / 86400000 / 7) + 1;
+  }
+
   function renderWeek() {
     const list = $('days');
     list.replaceChildren();
@@ -327,8 +367,16 @@
       ? `${dayNumber(first)}–${dayNumber(last)} ${monthName(last)}`
       : `${dayNumber(first)} ${monthName(first)}–${dayNumber(last)} ${monthName(last)}`;
     const title = $('week-title');
-    title.replaceChildren(range);
-    if (first === mondayOf(today)) title.append(el('span', { class: 'week__sub', text: 'This week' }));
+    const offset = Math.round((ymdMs(first) - ymdMs(mondayOf(today))) / (7 * 86400000));
+    const name = offset === 0 ? 'This week' : offset === 1 ? 'Next week' : offset === -1 ? 'Last week'
+      : offset > 1 ? `In ${offset} weeks` : `${-offset} weeks ago`;
+    title.replaceChildren(name, el('span', { class: 'week__sub', text: range }));
+    // The middle button is the week number while you are on the current week, and the way back once you are not.
+    const here = $('today');
+    here.disabled = offset === 0;
+    here.classList.toggle('week__now', offset === 0);
+    here.textContent = offset === 0 ? `Week ${isoWeek(first)}` : 'Back to this week';
+    here.setAttribute('aria-label', offset === 0 ? `This is week ${isoWeek(first)} of the year` : 'Back to this week');
 
     for (let i = 0; i < 7; i += 1) {
       const ymd = addDays(first, i);
@@ -364,7 +412,7 @@
       }
 
       const isToday = ymd === today;
-      const spoken = `${fmtDay(ymd)}${isToday ? ', today' : ''}. Tap to change this day.`;
+      const spoken = `${fmtDay(ymd)}${isToday ? ', today' : ''}${ymd < today ? ', past' : ''}. Tap to change this day.`;
       const button = el('button', {
         type: 'button',
         class: `day${isToday ? ' day--today' : ''}${ymd < today ? ' day--past' : ''}`,
@@ -374,6 +422,7 @@
         el('span', { class: 'day__date' },
           el('span', { class: 'day__name' }, isToday ? el('span', { class: 'dot', 'aria-hidden': 'true' }) : null, DAYS[i]),
           el('span', { class: 'day__num', text: `${dayNumber(ymd)} ${monthName(ymd)}` }),
+          isToday ? el('span', { class: 'day__today', text: 'Today' }) : null,
         ),
         body,
       );
@@ -701,7 +750,7 @@
     setTitle('Your data');
     const body = sheetBody();
     body.replaceChildren();
-    if (state.demo) body.append(el('p', { class: 'sheet__sub', text: 'Signed in as Demo Owner (a made-up profile). As the owner you can open the support desk below, report a problem, and read the answers.' }));
+    if (state.demo) body.append(el('p', { class: 'sheet__sub', text: 'You are the demo owner, with a made-up profile.' }));
     body.append(el('p', { class: 'sheet__sub', text: 'Everything you entered is yours. Download it, or delete it.' }));
     body.append(el('div', { class: 'actions' },
       el('a', { class: 'action', href: '/export.json', download: 'orbitly-export.json' }, 'Download all', el('small', { text: 'JSON file' })),
@@ -714,7 +763,7 @@
       el('button', { type: 'button', class: 'action', onclick: showMyReports }, 'Your reports', el('small', { text: 'And the answers' })),
     ));
     if (state.isOwner) {
-      body.append(el('a', { class: 'action', style: 'display:block;margin-top:10px', href: '/desk', target: '_blank', rel: 'noopener' }, state.demo ? 'Open the support desk' : 'Support desk', el('small', { text: state.demo ? 'You are the demo owner: invented customers\' tickets' : 'Opens in its own page' })));
+      body.append(el('a', { class: 'action', style: 'display:block;margin-top:10px', href: '/desk', target: '_blank', rel: 'noopener' }, state.demo ? 'Open the support desk' : 'Support desk', el('small', { text: state.demo ? 'Invented tickets' : 'Opens in its own page' })));
     }
     body.append(el('p', { class: 'note', text: `Account number: ${state.accountNumber}${state.demo ? ' (demo owner)' : state.isOwner ? ' (owner)' : ''}` }));
     if (!state.demo) {
@@ -723,6 +772,96 @@
       renderOutlook(outlookBox);
     }
     body.append(el('button', { type: 'button', class: 'secondary', text: 'Sign out', onclick: () => { signOut().catch((problem) => showProblem(problem.message)); } }));
+  }
+
+  // ----- your schedule (the rotation) -----
+
+  function openSchedule() {
+    showSchedule();
+    if (!sheet().open) sheet().showModal();
+  }
+
+  function showSchedule() {
+    const current = state.rotation;
+    setTitle('Your schedule');
+    const body = sheetBody();
+    body.replaceChildren();
+    body.append(el('p', { class: 'sheet__sub', text: 'Your shifts repeat in a cycle of weeks. Set the cycle, the days you work and the shift times. Changes you made to single days stay.' }));
+
+    const weeks = [...current.week_pattern];
+    const weekList = el('div', { class: 'weeks' });
+    const drawWeeks = () => {
+      weekList.replaceChildren();
+      weeks.forEach((kind, i) => {
+        const select = el('select', { 'aria-label': `Week ${i + 1}`, onchange: (event) => { weeks[i] = event.target.value; } },
+          WEEK_CHOICES.map(([value, label]) => el('option', { value, text: label, selected: value === kind })));
+        weekList.append(el('div', { class: 'weeks__row' },
+          el('span', { class: 'weeks__n', text: `Week ${i + 1}` }), select,
+          el('button', { type: 'button', class: 'ghost icon', 'aria-label': `Remove week ${i + 1}`, disabled: weeks.length === 1,
+            onclick: () => { weeks.splice(i, 1); drawWeeks(); } }, '\u00d7')));
+      });
+      addWeek.disabled = weeks.length >= 12;
+    };
+    const addWeek = el('button', { type: 'button', class: 'ghost', text: 'Add a week', onclick: () => { weeks.push('normal'); drawWeeks(); } });
+
+    const anchor = el('input', { type: 'date', id: 'rot-anchor', value: current.anchor_monday });
+    const snapNote = el('p', { class: 'note', text: 'Week 1 always starts on a Monday. Pick any day in that week.' });
+    anchor.addEventListener('change', () => { if (anchor.value) anchor.value = mondayOf(anchor.value); });
+
+    const days = DAYS.map((name, i) => el('label', { class: 'daypick' },
+      el('input', { type: 'checkbox', name: 'workday', value: String(i), checked: current.workdays.includes(i) }), el('span', { text: name })));
+    const time = (id, label, value) => el('div', { class: 'field' }, el('label', { for: id, text: label }), el('input', { type: 'time', id, value }));
+    const normal = current.templates.normal;
+    const night = current.templates.night;
+    const times = el('div', { class: 'times' },
+      time('rot-n-start', 'Normal shift starts', normal.start), time('rot-n-end', 'Normal shift ends', normal.end),
+      time('rot-g-start', 'Night shift starts', night.start), time('rot-g-end', 'Night shift ends', night.end));
+
+    const error = el('p', { class: 'error', role: 'alert' });
+    const submit = el('button', { type: 'submit', class: 'primary', text: 'Save schedule' });
+    const form = el('form', { novalidate: true },
+      el('fieldset', { class: 'field' }, el('legend', { text: 'The cycle' }), weekList, addWeek),
+      el('div', { class: 'field' }, el('label', { for: 'rot-anchor', text: 'Week 1 started on' }), anchor, snapNote),
+      el('fieldset', { class: 'field' }, el('legend', { text: 'Days you work' }), el('div', { class: 'daypicks' }, days)),
+      times,
+      el('p', { class: 'note', text: 'This changes all your weeks, past ones too. Your leave, swaps, meetings and plans stay as they are.' }),
+      error, submit);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      error.textContent = '';
+      const payload = {
+        anchor_monday: anchor.value,
+        week_pattern: weeks,
+        workdays: [...form.querySelectorAll('input[name="workday"]:checked')].map((box) => Number(box.value)),
+        templates: {
+          normal: { start: $('rot-n-start').value, end: $('rot-n-end').value },
+          night: { start: $('rot-g-start').value, end: $('rot-g-end').value },
+        },
+      };
+      submit.disabled = true;
+      try {
+        state.rotation = await api('/rotation', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(payload) });
+        closeSheet();
+        await refreshAll();
+        toast('Schedule saved');
+      } catch (problem) {
+        error.textContent = problem.message;
+        submit.disabled = false;
+      }
+    });
+    body.append(form);
+    if (!current.is_default) {
+      body.append(el('button', { type: 'button', class: 'secondary', text: 'Go back to the standard schedule', onclick: async () => {
+        try {
+          state.rotation = await api('/rotation', { method: 'DELETE' });
+          closeSheet();
+          await refreshAll();
+          toast('Standard schedule restored');
+        } catch (problem) { error.textContent = problem.message; }
+      } }));
+    }
+    body.append(el('button', { type: 'button', class: 'secondary', text: 'Cancel', onclick: closeSheet }));
+    drawWeeks();
   }
 
   // ----- report a problem -----
@@ -1209,8 +1348,8 @@
     state.accountNumber = me.account_number;
     if (state.demo) {
       // The demo owner can reach the support desk from here as well as from Your data.
-      document.querySelector('.foot').append(el('a', { class: 'link', href: '/desk', target: '_blank', rel: 'noopener', style: 'display:block;margin-top:8px', text: 'Support desk (you are the demo owner)' }));
-      document.querySelector('.foot').append(el('p', { class: 'note', text: 'Demo: everything here is invented, and this account is deleted after a day. You are also the owner of a demo support desk: it shows the tickets of invented customers and how SupportGuard handles them.' }));
+      document.querySelector('.foot').append(el('a', { class: 'link', href: '/desk', target: '_blank', rel: 'noopener', style: 'display:block;margin-top:8px', text: 'Support desk' }));
+      document.querySelector('.foot').append(el('p', { class: 'note', text: 'Demo: everything here is invented and deleted after a day. As the owner you also see a demo support desk, with invented customers\' tickets and how SupportGuard handles them.' }));
     }
     showProfile(me.profile);
     $('theme').addEventListener('click', cycleTheme);
@@ -1230,7 +1369,7 @@
       showProblem('');
       if (outlookMessage) toast(outlookMessage);
       syncOutlook(false);
-      setInterval(renderHero, 30000);
+      setInterval(() => { renderHero(); updateRing(ringFraction()); }, 30000);
       setInterval(() => { loadNext().catch(() => {}); }, 300000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) { refreshAll().catch(() => {}); syncOutlook(false); } });
     } catch (error) {

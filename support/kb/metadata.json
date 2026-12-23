@@ -321,6 +321,14 @@
       "review_every_days": 30,
       "source_of_truth": "What Orbitly is and how it is run today"
     },
+    "KB-705": {
+      "owner": "Orbitly maintainer",
+      "audience": "customer",
+      "sensitivity": "public",
+      "last_reviewed": "2026-12-14",
+      "review_every_days": 30,
+      "source_of_truth": "What Orbitly is and how it is run today"
+    },
     "KB-703": {
       "owner": "Orbitly maintainer",
       "audience": "customer",

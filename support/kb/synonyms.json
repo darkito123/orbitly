@@ -13,7 +13,7 @@
     ["timezone", "zone"],
     ["clock", "dst", "daylight"],
     ["holiday", "vacation", "dayoff", "christmas", "xmas", "easter"],
-    ["travel", "trip", "abroad", "fly", "flight", "flying"],
+    ["travel", "trip", "abroad", "fly", "flight", "flying", "japan", "japanese", "tokyo", "spain", "barcelona", "thailand"],
     ["sign", "login", "log", "signin", "logon"],
     ["missing", "gone", "vanish", "disappear"],
     ["download", "export", "backup"],
@@ -27,6 +27,7 @@
     ["phone", "tablet"],
     ["apple", "icloud"],
     ["reject", "refuse"],
-    ["mark", "flag", "label"]
+    ["mark", "flag", "label"],
+    ["family", "husband", "wife", "partner"]
   ]
 }
